@@ -8,15 +8,37 @@ This directory hosts mobile automation scripts (iOS / Scriptable, Android, etc.)
 scripts/
 ├── README.md
 └── ios/
-    ├── get_envelopes.js        # Scriptable JS script to fetch envelopes for Apple Shortcuts
-    └── send_shortcut_intent.js # Scriptable JS script to send envelope intent + GPS location to backend
+    ├── budget_widget.js        # Scriptable iOS Home Screen Widget (Small & Medium) backed by Apps Script
+    ├── get_envelopes.js        # (Legacy) Fetch envelopes for Apple Shortcuts
+    └── send_shortcut_intent.js # (Legacy) Send envelope intent + GPS
 ```
 
 ---
 
 ## iOS Scriptable Setup Guide
 
-### 1. Script #1: Get Envelopes (`scripts/ios/get_envelopes.js`)
+### 1. Penne Budget Widget (`scripts/ios/budget_widget.js`)
+
+Supports both **Small** (Hero Left-to-Spend + progress bar + IN/OUT pills) and **Medium** (Hero + Top 4 Budget Envelopes with progress bars). Connects directly to your Google Sheets Apps Script v4 endpoint with encrypted iOS Keychain storage.
+
+#### Setup Steps
+1. Open the **Scriptable** app on iPhone and tap `+` to create a new script.
+2. Paste the contents of `scripts/ios/budget_widget.js` and name it **`Penne Budget`**.
+3. Tap **▶ Run** once inside Scriptable:
+   - Enter your Apps Script Web App URL (`https://script.google.com/macros/s/.../exec`).
+   - Enter your Access Key (`API_KEY`).
+   - Both are stored securely in iOS Keychain (never hardcoded in the script).
+4. Long-press your iOS Home Screen → `+` → **Scriptable** → choose **Small** or **Medium** widget.
+5. Long-press the widget → **Edit Widget** → select **`Penne Budget`**.
+
+#### Optional Widget Parameters (JSON)
+- `{ "mode": "monthly_setting" }` — Use `Settings.MONTHLY_BUDGET_INR` instead of summing envelope monthly limits.
+- `{ "dashboardUrl": "https://your-penne-url" }` — Open your deployed Penne dashboard when tapping the widget.
+- `reset` — Clear saved Keychain credentials on the next in-app run.
+
+---
+
+### 2. Legacy Shortcuts (`get_envelopes.js` & `send_shortcut_intent.js`)
 
 #### Step A: Add Script to Scriptable App
 1. Download & open the **Scriptable** app from the iOS App Store.
