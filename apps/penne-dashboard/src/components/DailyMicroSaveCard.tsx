@@ -1,10 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DailyMicroSaveState, SavingsSummary } from '@packages/types';
 import { savingsApi, WishlistForecastSummary } from '../services/api';
 import { QUERY_KEYS } from '../hooks/useDashboardData';
 import { useToast } from './AlertBanner';
-import { Flame, PiggyBank, CheckCircle2, Sparkles, Loader2, History } from 'lucide-react';
+import { Flame, PiggyBank, Sparkles, Loader2, History } from 'lucide-react';
 
 interface DailyMicroSaveCardProps {
   microSave: DailyMicroSaveState | null;
@@ -13,6 +13,11 @@ interface DailyMicroSaveCardProps {
 }
 
 const formatINR = (val: number) => `₹${Math.round(Math.abs(val)).toLocaleString('en-IN')}`;
+
+const getLocalDateKey = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
 
 export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
   microSave,
@@ -25,6 +30,30 @@ export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
   const [selectedId, setSelectedId] = useState<string>('');
   const [claiming, setClaiming] = useState<boolean>(false);
   const [claimingYesterday, setClaimingYesterday] = useState<boolean>(false);
+  const [localDateKey, setLocalDateKey] = useState<string>(() => getLocalDateKey());
+
+  // Automatically reset & refetch at 12:00 AM local time so the card reappears the next day
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+
+    const timer = setTimeout(() => {
+      setLocalDateKey(getLocalDateKey());
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyMicroSave });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyAllowance });
+    }, msUntilMidnight);
+
+    return () => clearTimeout(timer);
+  }, [localDateKey, queryClient]);
+
+  // If cached data is from an older date (e.g. reopened after midnight), refresh immediately
+  useEffect(() => {
+    if (microSave?.today_date && microSave.today_date !== localDateKey) {
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyMicroSave });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyAllowance });
+    }
+  }, [microSave?.today_date, localDateKey, queryClient]);
 
   const pots = useMemo(() => (savingsSummary?.pots || []).filter((p) => p.status !== 'archived'), [savingsSummary]);
   const activeWishlist = useMemo(
@@ -101,29 +130,9 @@ export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
     }
   };
 
-  // Compact claimed state
-  if (microSave.claimed_today) {
-    return (
-      <div className="velvet-card p-3.5 border border-[#A8E6CF]/30 bg-[#132A22]/60 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#A8E6CF]/20 border border-[#A8E6CF]/40 flex items-center justify-center text-[#A8E6CF] shrink-0">
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-[#A8E6CF] truncate">
-              Locked {formatINR(microSave.claimed_today_amount_inr)} into {microSave.claimed_today_target_name || 'Savings'}
-            </p>
-            <p className="text-[10px] font-mono text-slate-300 truncate">
-              {formatINR(microSave.month_saved_inr)} micro-saved this month
-            </p>
-          </div>
-        </div>
-        <span className="px-2.5 py-1 rounded-full bg-[#FBD8B3]/15 text-[#FBD8B3] border border-[#FBD8B3]/30 text-[10px] font-mono font-black flex items-center gap-1 shrink-0">
-          <Flame className="w-3 h-3" />
-          {microSave.current_streak_days}d
-        </span>
-      </div>
-    );
+  // Hide completely once today's micro-save is locked; reappears next day at 12:00 AM
+  if (microSave.claimed_today && microSave.today_date === localDateKey) {
+    return null;
   }
 
   return (

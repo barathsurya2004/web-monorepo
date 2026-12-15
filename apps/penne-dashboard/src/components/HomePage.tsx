@@ -21,14 +21,13 @@ import {
   ArrowLeftRight,
   CreditCard,
   Landmark,
-  Search,
   WifiOff,
   RefreshCw,
   ChevronRight,
-  Sparkles
+  Sparkles,
+  PiggyBank,
+  Flame
 } from 'lucide-react';
-import { EnvelopeMonogramBadge, getEnvelopeMonogram } from '../utils/envelopeVisuals';
-import { calculateSafeDailySpend } from '../utils/cadence';
 import { StatCardsSkeleton, PaymentLimitsSkeleton, TransactionListSkeleton } from './Skeleton';
 import { PageTagHeader } from './PageTagHeader';
 
@@ -52,6 +51,7 @@ interface HomePageProps {
   onOpenNewCategoryModal?: () => void;
   onSelectTxnForEdit?: (txn: Transaction) => void;
   onNavigateToTransactions?: () => void;
+  onNavigateToSavings?: () => void;
   isLoadingTransactions?: boolean;
   isLoadingEnvelopes?: boolean;
   isLoadingSummary?: boolean;
@@ -94,11 +94,10 @@ export const HomePage: React.FC<HomePageProps> = ({
   onRetryConnection,
   onToggleMock,
   onOpenNewTxnModal,
-  onOpenNewCategoryModal,
   onSelectTxnForEdit,
   onNavigateToTransactions,
+  onNavigateToSavings,
   isLoadingTransactions,
-  isLoadingEnvelopes,
   isLoadingSummary
 }) => {
   const envelopeMap = useMemo(() => {
@@ -187,10 +186,27 @@ export const HomePage: React.FC<HomePageProps> = ({
   const totalIncomeAmount = e5ToAmount(totalIncomeE5);
   const totalSpentAmount = e5ToAmount(totalSpentE5);
 
-  const { safeDaily: monthlySafeDaily, daysRemaining: monthlyDaysRemaining } = calculateSafeDailySpend(
-    totalRemainingAmount,
-    'monthly'
-  );
+  // Monthly budget set by user (strictly used for budget progress, safe daily spend & hero card color)
+  const monthlyBudgetAmount =
+    (dailyAllowance && dailyAllowance.cycle_budget_inr > 0
+      ? dailyAllowance.cycle_budget_inr
+      : 0) ||
+    (wishlistForecast && wishlistForecast.monthly_budget_e5 > 0
+      ? e5ToAmount(wishlistForecast.monthly_budget_e5)
+      : 0);
+
+  const hasBudgetSet = monthlyBudgetAmount > 0;
+  const budgetRemainingAmount = hasBudgetSet ? monthlyBudgetAmount - totalSpentAmount : 0;
+  const budgetUsedPct = hasBudgetSet ? Math.round((totalSpentAmount / monthlyBudgetAmount) * 100) : 0;
+
+  // Hero card tone reacts strictly to budget utilization (<75% Mint, 75-100% Apricot, >100% Coral)
+  const heroCardClass = !hasBudgetSet
+    ? 'hero-apricot-card'
+    : budgetUsedPct > 100
+    ? 'hero-coral-card'
+    : budgetUsedPct >= 75
+    ? 'hero-apricot-card'
+    : 'hero-mint-card';
 
   const cardPct = cardLimit > 0 ? Math.min(Math.round((cardSpentAmount / cardLimit) * 100), 100) : 0;
   const bankPct = bankLimit > 0 ? Math.min(Math.round((bankSpentAmount / bankLimit) * 100), 100) : 0;
@@ -230,53 +246,88 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
-      {/* SIGNATURE APRICOT HERO CARD */}
+      {/* BUDGET-REACTIVE HERO CARD */}
       {isLoadingSummary ? (
         <StatCardsSkeleton />
       ) : (
-        <div className="hero-apricot-card p-5 relative overflow-hidden group">
-          {/* Split With Capsule (Right Tab) */}
-          <div className="absolute right-4 top-4 bg-white/95 backdrop-blur-md rounded-2xl py-2 px-1.5 flex flex-col items-center gap-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)] z-10 transition-transform duration-200 group-hover:scale-105">
-            <span className="text-[8px] font-mono font-bold text-indigo-950 uppercase tracking-tighter block">
-              Pool
-            </span>
-            {((envelopes || []).filter((e) => !e.is_system).slice(0, 3)).map((env) => (
-              <div
-                key={env.id}
-                className="w-6 h-6 rounded-full bg-[#232044] text-[#FBD8B3] border border-indigo-950/20 flex items-center justify-center text-[9px] font-mono font-black shadow-sm select-none"
-                title={env.name}
-              >
-                {getEnvelopeMonogram(env.name)}
+        <div className={`${heroCardClass} p-5 relative overflow-hidden group transition-colors duration-300 space-y-4`}>
+          {/* Top Row: Total Spend (Left) + Savings Vaults Mini-Card (Right) */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-indigo-950/70">
+                  Total Spend
+                </span>
+                {hasBudgetSet && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono font-black uppercase tracking-wider ${
+                      budgetUsedPct > 100
+                        ? 'bg-rose-950/20 text-rose-950'
+                        : budgetUsedPct >= 75
+                        ? 'bg-amber-950/15 text-amber-950'
+                        : 'bg-emerald-950/15 text-emerald-950'
+                    }`}
+                  >
+                    {budgetUsedPct}% of budget
+                  </span>
+                )}
               </div>
-            ))}
-            {((envelopes || []).filter((e) => !e.is_system).length === 0) && (
-              <div className="w-6 h-6 rounded-full bg-[#232044] text-[#FBD8B3] border border-indigo-950/20 flex items-center justify-center text-[9px] font-mono font-black shadow-sm">
-                EN
-              </div>
-            )}
-            {onOpenNewCategoryModal && (
-              <div
-                className="w-6 h-6 rounded-full bg-[#FFD5B8] hover:bg-[#FBD8B3] text-indigo-950 flex items-center justify-center text-[11px] font-black cursor-pointer hover:scale-110 active:scale-95 transition-all shadow-sm"
-                onClick={onOpenNewCategoryModal}
-                title="Add Envelope"
-              >
-                +
-              </div>
-            )}
-          </div>
 
-          {/* Left Content Column */}
-          <div className="pr-16 space-y-1">
-            <span className="text-[10px] font-mono font-bold tracking-wider uppercase text-indigo-950/70 block">
-              Total Spend
-            </span>
-            <div className="text-3xl sm:text-4xl font-black tracking-tight text-indigo-950 font-mono">
-              {formatINR(totalSpentAmount)}
+              <div className="flex items-baseline gap-1.5 flex-wrap">
+                <div className="text-3xl sm:text-4xl font-black tracking-tight text-indigo-950 font-mono leading-none">
+                  {formatINR(totalSpentAmount)}
+                </div>
+                {hasBudgetSet && (
+                  <span className="text-xs font-mono font-bold text-indigo-950/65">
+                    / {formatINR(monthlyBudgetAmount)}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Quick Split / Record Action Button (hidden in read-only mode) */}
-            <div className="pt-3 flex items-center gap-2.5 flex-wrap">
-              {onOpenNewTxnModal && (
+            {/* Savings Vaults Corner Mini-Card */}
+            <button
+              type="button"
+              onClick={onNavigateToSavings}
+              className="bg-[#1A1835]/90 hover:bg-[#1A1835] text-white rounded-2xl px-3 py-2.5 shadow-[0_8px_20px_rgba(26,24,53,0.28)] border border-white/10 active:scale-95 transition-all text-right shrink-0 cursor-pointer"
+              title="Open Savings Vaults"
+            >
+              <div className="flex items-center justify-end gap-1 text-[9px] font-mono font-bold uppercase tracking-wider text-slate-300 leading-none">
+                <PiggyBank className="w-3 h-3 text-[#A8E6CF]" />
+                <span>Vaults</span>
+              </div>
+              <div className="text-sm font-black font-mono text-white mt-1 leading-none">
+                {formatINR(savingsSummary?.total_saved_inr || 0)}
+              </div>
+              <div className="flex items-center justify-end gap-1 text-[9px] font-mono font-bold text-[#FBD8B3] mt-1 leading-none">
+                <Flame className="w-2.5 h-2.5 shrink-0" />
+                <span>{dailyMicroSave?.current_streak_days || 0}d streak</span>
+              </div>
+            </button>
+          </div>
+
+          {/* Full-Width Budget Progress Bar & Split/Record CTA */}
+          <div className="space-y-2.5">
+            {hasBudgetSet && (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full rounded-full bg-indigo-950/15 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      budgetUsedPct > 100 ? 'bg-rose-900' : 'bg-indigo-950'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, budgetUsedPct))}%` }}
+                  />
+                </div>
+                <p className="text-[10px] font-mono font-semibold text-indigo-950/75">
+                  {budgetRemainingAmount >= 0
+                    ? `${formatINR(budgetRemainingAmount)} left in budget`
+                    : `${formatINR(Math.abs(budgetRemainingAmount))} over monthly budget`}
+                </p>
+              </div>
+            )}
+
+            {onOpenNewTxnModal && (
+              <div>
                 <button
                   onClick={onOpenNewTxnModal}
                   className="px-4 py-2 rounded-xl bg-[#232044] hover:bg-[#2C2856] text-white font-bold text-xs shadow-md active:scale-95 transition-all duration-200 flex items-center gap-1.5 cursor-pointer hover:shadow-lg"
@@ -284,38 +335,42 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <span>Split / Record</span>
                   <ArrowUpRight className="w-3.5 h-3.5 text-[#FBD8B3]" />
                 </button>
-              )}
-              <div
-                className="px-2.5 py-1 rounded-lg bg-indigo-950/10 text-[10px] font-mono text-indigo-950 font-semibold"
-                title={`${formatINR(Math.max(0, totalRemainingAmount))} left across ${monthlyDaysRemaining} day${monthlyDaysRemaining === 1 ? '' : 's'} remaining this month`}
-              >
-                ~{formatINR(monthlySafeDaily)}/day safe
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Inflow vs Net Remaining Mini Split at bottom of card */}
-          <div className="mt-5 pt-3.5 border-t border-indigo-950/10 grid grid-cols-2 gap-3 pr-14 text-indigo-950">
+          {/* Salary Inflow vs Net Remaining (Savings Pool) at bottom of card */}
+          <div className="pt-3.5 border-t border-indigo-950/15 grid grid-cols-2 gap-3 text-indigo-950">
             <div>
-              <span className="text-[9px] font-mono uppercase text-indigo-950/60 block font-bold">Active Budget</span>
-              <span className="text-xs sm:text-sm font-bold font-mono text-emerald-900 flex items-center gap-1">
-                <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="text-[9px] font-mono uppercase text-indigo-950/65 block font-bold">
+                Salary / Inflow
+              </span>
+              <span className="text-xs sm:text-sm font-bold font-mono text-emerald-950 flex items-center gap-1">
+                <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
                 {formatINR(totalIncomeAmount)}
+              </span>
+              <span className="text-[9px] font-mono text-indigo-950/55 block">
+                Cash received
               </span>
             </div>
             <div>
-              <span className="text-[9px] font-mono uppercase text-indigo-950/60 block font-bold">Net Remaining</span>
+              <span className="text-[9px] font-mono uppercase text-indigo-950/65 block font-bold">
+                Net Remaining
+              </span>
               <span
                 className={`text-xs sm:text-sm font-bold font-mono flex items-center gap-1 ${
-                  totalRemainingAmount >= 0 ? 'text-indigo-950 font-black' : 'text-rose-900 font-black'
+                  totalRemainingAmount >= 0 ? 'text-indigo-950 font-black' : 'text-rose-950 font-black'
                 }`}
               >
                 {totalRemainingAmount >= 0 ? (
-                  <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-700" />
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
                 ) : (
-                  <ArrowUpRight className="w-3.5 h-3.5 text-rose-700" />
+                  <ArrowUpRight className="w-3.5 h-3.5 text-rose-800 shrink-0" />
                 )}
                 {formatINR(totalRemainingAmount)}
+              </span>
+              <span className="text-[9px] font-mono text-indigo-950/55 block">
+                {totalRemainingAmount >= 0 ? 'Available for savings' : 'Exceeds inflow'}
               </span>
             </div>
           </div>
@@ -370,56 +425,6 @@ export const HomePage: React.FC<HomePageProps> = ({
           </span>
         </div>
       ) : null}
-
-      {/* Quick Context Strip (Active Envelopes Pills Row with Emojis) */}
-      <div className="velvet-card p-4 space-y-2.5">
-        <div className="flex justify-between items-center text-xs">
-          <span className="font-bold text-slate-100 flex items-center gap-1.5 font-mono">
-            <span className="w-2 h-2 rounded-full bg-[#FBD8B3] animate-pulse"></span>
-            Active Envelopes
-          </span>
-          {onOpenNewCategoryModal && (
-            <button
-              onClick={onOpenNewCategoryModal}
-              className="text-[11px] font-mono text-[#FBD8B3] hover:underline cursor-pointer transition-colors"
-            >
-              + Add Category
-            </button>
-          )}
-        </div>
-
-        {/* Avatar Pill Strip */}
-        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1">
-          {/* Peach Search Trigger */}
-          {onNavigateToTransactions && (
-            <div
-              onClick={onNavigateToTransactions}
-              className="w-12 h-12 rounded-2xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] flex items-center justify-center shrink-0 cursor-pointer shadow-sm hover:scale-105 active:scale-95 transition-all duration-200"
-              title="Search Ledger"
-            >
-              <Search className="w-4 h-4 text-[#1A1835]" />
-            </div>
-          )}
-
-          {/* Category Pills */}
-          {isLoadingEnvelopes ? (
-            <div className="text-xs font-mono text-slate-400 py-2">Loading envelopes...</div>
-          ) : (envelopes || []).filter((e) => !e.is_system).length === 0 ? (
-            <div className="text-xs font-mono text-slate-400 py-2">No custom envelopes yet</div>
-          ) : (
-            (envelopes || [])
-              .filter((e) => !e.is_system)
-              .map((env) => (
-                <div key={env.id} className="flex flex-col items-center gap-1 shrink-0 group cursor-pointer">
-                  <EnvelopeMonogramBadge name={env.name} size="lg" />
-                  <span className="text-[10px] font-medium text-slate-300 group-hover:text-white truncate max-w-[60px] text-center font-mono transition-colors">
-                    {(env.name || 'Category').split(' ')[0]}
-                  </span>
-                </div>
-              ))
-          )}
-        </div>
-      </div>
 
       {/* PAYMENT RAILS VELOCITY WITH DOTTED SLIDERS & CREAM KNOBS */}
       {isLoadingSummary ? (

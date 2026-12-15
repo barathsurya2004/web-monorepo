@@ -103,6 +103,32 @@
   box-shadow: 0 20px 42px -6px rgba(251, 216, 179, 0.35), inset 0 1px 2px rgba(255, 255, 255, 0.9);
 }
 
+.hero-mint-card {
+  background: linear-gradient(145deg, #D9F7EB 0%, #A8E6CF 100%);
+  color: #1A1835;
+  border-radius: 28px;
+  box-shadow: 0 16px 36px -8px rgba(168, 230, 207, 0.28), inset 0 1px 2px rgba(255, 255, 255, 0.8);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-mint-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 42px -6px rgba(168, 230, 207, 0.36), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+
+.hero-coral-card {
+  background: linear-gradient(145deg, #FFD8D0 0%, #FFB5A7 100%);
+  color: #1A1835;
+  border-radius: 28px;
+  box-shadow: 0 16px 36px -8px rgba(255, 181, 167, 0.32), inset 0 1px 2px rgba(255, 255, 255, 0.8);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hero-coral-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 42px -6px rgba(255, 181, 167, 0.4), inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+
 .glass-dock {
   background: rgba(35, 32, 68, 0.92);
   backdrop-filter: blur(24px);

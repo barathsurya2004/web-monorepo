@@ -604,6 +604,12 @@ const AppInner: React.FC = () => {
             onOpenNewCategoryModal={() => setIsCategoryModalOpen(true)}
             onSelectTxnForEdit={handleSelectTxnForEdit}
             onNavigateToTransactions={() => setActiveTab('transactions')}
+            onNavigateToSavings={() => {
+              setVaultSubTab('savings');
+              setPreviousTab('wishlist');
+              setActiveTab('wishlist');
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }}
             isLoadingTransactions={loadingState.transactions}
             isLoadingEnvelopes={loadingState.envelopes}
             isLoadingSummary={loadingState.summary}
