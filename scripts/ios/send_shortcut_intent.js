@@ -3,32 +3,28 @@
 // icon-color: green; icon-glyph: location-arrow;
 
 /**
- * Scriptable script to send a shortcut intent (envelope name + GPS location)
- * to the Penne API server.
- * Designed for iOS Scriptable & Apple Shortcuts integration.
+ * Penne Send Shortcut Intent (iOS Scriptable & Apple Shortcuts)
+ * Sends a category intent (+ optional GPS) to Google Sheets via Apps Script
+ * for bidirectional ±5 minute matching with incoming bank transactions.
  *
- * Input format from Apple Shortcuts:
- * - Can be passed as Action Parameter OR piped from prior action (e.g. Choose from List / Ask for Input)
- * - Accepts a simple string representing the envelope name (e.g. "Groceries")
- * - Or a JSON object / dictionary: { name: "Groceries", baseUrl: "...", token: "...", userUuid: "..." }
+ * Uses the same iOS Keychain key (`PENNE_API_KEY`) as `budget_widget.js` and `get_envelopes.js`.
  *
- * Output format for Apple Shortcuts:
- * Returns the created ShortcutIntent response object or status summary dictionary.
+ * Accepted Inputs from Apple Shortcuts:
+ * - A Dictionary from "Get Envelopes" -> "Choose from List": { id: "cat-...", name: "Dining Out" }
+ * - Or a plain category name string: "Dining Out"
+ *
+ * Output for Apple Shortcuts:
+ * { status: "matched" | "pending", category, matched_txn_id, matched_amount_inr, message }
  */
 
 // ==========================================
-// CONFIGURATION
+// CONFIG
 // ==========================================
-// Base URL of your Penne backend server (e.g., "http://192.168.1.X:8080" or "https://xxxx.ngrok-free.app")
-const BASE_URL = "https://yak-crisp-vulture.ngrok-free.app/";
-
-// Default user credentials (matches default Penne user session)
-const USER_UUID = "f66dcebd-e275-4b22-83bd-e446e0a45624";
-const BEARER_TOKEN = "f66dcebd-e275-4b22-83bd-e446e0a45624";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwyg1XlUL6_hM60DO7iw8ptdU4GAKqkkpq8AL3kuvvXQdhyITLvGJGOBb5Ufc-MQdfK/exec";
+const KEYCHAIN_API_KEY = "PENNE_API_KEY";
 
 let isCompleted = false;
 
-// Helper function to set output and complete script execution cleanly for iOS Shortcuts
 function finishScript(output) {
   if (isCompleted) return;
   isCompleted = true;
@@ -41,16 +37,45 @@ function finishScript(output) {
   Script.complete();
 }
 
+function getKeychainKey() {
+  try {
+    if (Keychain.contains(KEYCHAIN_API_KEY)) {
+      const v = Keychain.get(KEYCHAIN_API_KEY);
+      return v && v.trim() ? v.trim() : null;
+    }
+  } catch (e) {
+    console.warn("Keychain read error: " + e);
+  }
+  return null;
+}
+
+async function resolveApiKey(explicitKey) {
+  let apiKey = explicitKey || getKeychainKey();
+  if (!apiKey && !config.runsInShortcuts && !config.runsWithSiri) {
+    const alert = new Alert();
+    alert.title = "Penne Vault Setup";
+    alert.message = "Enter your Penne Access Key (API_KEY). Shared securely in iOS Keychain.";
+    alert.addSecureTextField("Access Key (API_KEY)", "");
+    alert.addAction("Save");
+    alert.addCancelAction("Cancel");
+    const idx = await alert.presentAlert();
+    if (idx === 0) {
+      apiKey = (alert.textFieldValue(0) || "").trim();
+      if (apiKey) Keychain.set(KEYCHAIN_API_KEY, apiKey);
+    }
+  }
+  return apiKey;
+}
+
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
 async function main() {
-  let baseUrl = BASE_URL;
-  let userUuid = USER_UUID;
-  let token = BEARER_TOKEN;
+  let url = APPS_SCRIPT_URL;
+  let explicitKey = null;
+  let categoryId = "";
   let name = "";
 
-  // Extract envelope name / configuration from either Action Parameter or piped Shortcuts input
   let input = args.shortcutParameter;
   if (!input && args.plainTexts && args.plainTexts.length > 0) {
     input = args.plainTexts[0];
@@ -58,115 +83,102 @@ async function main() {
 
   if (input) {
     if (typeof input === "object" && input !== null) {
+      if (input.id) categoryId = String(input.id).trim();
+      if (input.category_id) categoryId = String(input.category_id).trim();
       if (input.name) name = String(input.name).trim();
-      if (input.baseUrl) baseUrl = String(input.baseUrl).trim();
-      if (input.userUuid) userUuid = String(input.userUuid).trim();
-      if (input.token) token = String(input.token).trim();
+      if (input.category) name = String(input.category).trim();
+      if (input.url) url = String(input.url).trim();
+      if (input.key) explicitKey = String(input.key).trim();
     } else if (typeof input === "string") {
-      const trimmedInput = input.trim();
+      const trimmed = input.trim();
       try {
-        const parsed = JSON.parse(trimmedInput);
+        const parsed = JSON.parse(trimmed);
         if (typeof parsed === "object" && parsed !== null) {
+          if (parsed.id) categoryId = String(parsed.id).trim();
+          if (parsed.category_id) categoryId = String(parsed.category_id).trim();
           if (parsed.name) name = String(parsed.name).trim();
-          if (parsed.baseUrl) baseUrl = String(parsed.baseUrl).trim();
-          if (parsed.userUuid) userUuid = String(parsed.userUuid).trim();
-          if (parsed.token) token = String(parsed.token).trim();
+          if (parsed.category) name = String(parsed.category).trim();
+          if (parsed.url) url = String(parsed.url).trim();
+          if (parsed.key) explicitKey = String(parsed.key).trim();
         } else {
-          name = trimmedInput;
+          name = trimmed;
         }
-      } catch (e) {
-        name = trimmedInput;
+      } catch (_e) {
+        name = trimmed;
       }
     }
   }
 
-  if (!name) {
-    const errMsg = "Error: No envelope category name provided from Apple Shortcuts input.";
-    console.error(errMsg);
-    finishScript({ error: errMsg, status: "failed" });
+  const apiKey = await resolveApiKey(explicitKey);
+  if (!apiKey) {
+    finishScript({
+      status: "failed",
+      error: "Missing PENNE_API_KEY in iOS Keychain. Run once inside Scriptable to save it."
+    });
     return;
   }
 
-  console.log(`Sending intent for envelope: "${name}"`);
+  if (!categoryId && !name) {
+    finishScript({
+      status: "failed",
+      error: "No category provided from Apple Shortcuts input."
+    });
+    return;
+  }
 
-  // Get current device GPS location using Scriptable Location API
+  // Optional GPS capture (5s timeout so it never stalls the shortcut)
   let latitude = 0.0;
   let longitude = 0.0;
   try {
-    console.log("Fetching current GPS location...");
     Location.setAccuracyToHundredMeters();
-
-    // Guard with a 5-second timeout so location fetch never stalls the shortcut indefinitely
     const locPromise = Location.current();
     const timeoutPromise = new Promise((_, reject) => {
-      Timer.schedule(5000, false, () => {
-        reject(new Error("Location fetch timed out after 5s"));
-      });
+      Timer.schedule(5000, false, () => reject(new Error("Location timeout")));
     });
-
     const loc = await Promise.race([locPromise, timeoutPromise]);
     if (loc && typeof loc.latitude === "number" && typeof loc.longitude === "number") {
       latitude = loc.latitude;
       longitude = loc.longitude;
-      console.log(`Location obtained: (${latitude}, ${longitude})`);
     }
   } catch (locErr) {
-    console.warn(`GPS location warning: ${locErr.message || locErr}. Continuing with default coordinates (0, 0).`);
+    console.warn(`GPS skipped: ${locErr.message || locErr}`);
   }
 
-  // Construct request URL & payload
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/api/create-new-intent`;
-  const payload = {
-    name: name,
-    latitude: latitude,
-    longitude: longitude,
-  };
-
-  console.log(`Posting intent payload to: ${endpoint}`);
-  console.log(`Payload: ${JSON.stringify(payload)}`);
-
   try {
-    const req = new Request(endpoint);
+    const req = new Request(url);
     req.method = "POST";
-    req.timeoutInterval = 20; // 20 seconds max timeout
+    req.timeoutInterval = 20;
     req.headers = {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${token}`,
-      "ngrok-skip-browser-warning": "true"
+      "Content-Type": "text/plain;charset=utf-8"
     };
-    req.body = JSON.stringify(payload);
-
-    const resText = await req.loadString();
-    let responseData;
-    if (resText && resText.trim().length > 0) {
-      try {
-        responseData = JSON.parse(resText);
-      } catch (e) {
-        responseData = { status: "success", text: resText };
+    req.body = JSON.stringify({
+      key: apiKey,
+      action: "create_intent",
+      payload: {
+        category_id: categoryId || undefined,
+        name: name || undefined,
+        latitude,
+        longitude
       }
-    } else {
-      responseData = {
-        status: "success",
-        message: "Shortcut intent created successfully",
-        name: name,
-        latitude: latitude,
-        longitude: longitude
-      };
+    });
+
+    const res = await req.loadJSON();
+    if (!res || res.error) {
+      throw new Error(res?.error || "Apps Script returned an error");
     }
 
-    console.log("Shortcut intent created successfully:", responseData);
-    finishScript(responseData);
+    finishScript(res.data || { status: "success", message: "Intent recorded" });
   } catch (err) {
-    console.error(`Error sending shortcut intent: ${err.message || err}`);
-    finishScript({ error: err.message || String(err), status: "failed" });
+    console.error(`Error sending intent: ${err.message || err}`);
+    finishScript({ status: "failed", error: err.message || String(err) });
   }
 }
 
 try {
   await main();
 } catch (err) {
-  console.error("Unhandled execution error: " + (err.message || err));
-  finishScript({ error: String(err.message || err), status: "failed" });
+  console.error("Unhandled error: " + (err.message || err));
+  finishScript({ status: "failed", error: String(err.message || err) });
 } finally {
   if (!isCompleted) {
     finishScript({ status: "completed" });

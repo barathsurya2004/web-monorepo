@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { User, Transaction, DashboardSummary, e5ToAmount } from '@packages/types';
 import { api } from '../services/api';
 import { queryClient } from '../services/queryClient';
@@ -12,7 +13,10 @@ import {
   TrendingDown,
   CreditCard,
   Landmark,
-  ArrowLeft
+  ArrowLeft,
+  SlidersHorizontal,
+  Save,
+  Check
 } from 'lucide-react';
 import { Button } from '@packages/ui';
 import { UserProfileSkeleton } from './Skeleton';
@@ -62,6 +66,88 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [cardLimitStr, setCardLimitStr] = useState<string>(() => String(cardLimit));
   const [bankLimitStr, setBankLimitStr] = useState<string>(() => String(bankLimit));
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Google Sheets Settings Form State
+  const { data: sheetSettings } = useQuery({
+    queryKey: QUERY_KEYS.settings,
+    queryFn: () => api.getSettings(),
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
+  });
+
+  const [monthlyBudgetStr, setMonthlyBudgetStr] = useState<string>('100000');
+  const [salaryDayStr, setSalaryDayStr] = useState<string>('25');
+  const [allowanceSource, setAllowanceSource] = useState<string>('monthly_budget');
+  const [microSaveMode, setMicroSaveMode] = useState<string>('reward_low_spend');
+  const [microSaveMinStr, setMicroSaveMinStr] = useState<string>('10');
+  const [microSaveMaxStr, setMicroSaveMaxStr] = useState<string>('50');
+  const [headlineCpiStr, setHeadlineCpiStr] = useState<string>('5');
+  const [savingSettings, setSavingSettings] = useState<boolean>(false);
+  const [savedBanner, setSavedBanner] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!sheetSettings) return;
+    if (sheetSettings.CARD_LIMIT_INR !== undefined) {
+      const c = Number(sheetSettings.CARD_LIMIT_INR) || 25000;
+      setCardLimit(c);
+      setCardLimitStr(String(c));
+    }
+    if (sheetSettings.BANK_LIMIT_INR !== undefined) {
+      const b = Number(sheetSettings.BANK_LIMIT_INR) || 10000;
+      setBankLimit(b);
+      setBankLimitStr(String(b));
+    }
+    if (sheetSettings.MONTHLY_BUDGET_INR !== undefined) {
+      setMonthlyBudgetStr(String(sheetSettings.MONTHLY_BUDGET_INR));
+    }
+    if (sheetSettings.SALARY_DAY !== undefined) {
+      setSalaryDayStr(String(sheetSettings.SALARY_DAY));
+    }
+    if (sheetSettings.ALLOWANCE_SOURCE) {
+      setAllowanceSource(String(sheetSettings.ALLOWANCE_SOURCE));
+    }
+    if (sheetSettings.MICRO_SAVE_MODE) {
+      setMicroSaveMode(String(sheetSettings.MICRO_SAVE_MODE));
+    }
+    if (sheetSettings.MICRO_SAVE_MIN_INR !== undefined) {
+      setMicroSaveMinStr(String(sheetSettings.MICRO_SAVE_MIN_INR));
+    }
+    if (sheetSettings.MICRO_SAVE_MAX_INR !== undefined) {
+      setMicroSaveMaxStr(String(sheetSettings.MICRO_SAVE_MAX_INR));
+    }
+    if (sheetSettings.HEADLINE_CPI_PCT !== undefined) {
+      setHeadlineCpiStr(String(sheetSettings.HEADLINE_CPI_PCT));
+    }
+  }, [sheetSettings]);
+
+  const handleSaveSheetSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSavedBanner(false);
+    try {
+      await api.updateSettings({
+        MONTHLY_BUDGET_INR: Math.max(0, Math.round(Number(monthlyBudgetStr) || 0)),
+        SALARY_DAY: Math.min(31, Math.max(1, Math.round(Number(salaryDayStr) || 25))),
+        ALLOWANCE_SOURCE: allowanceSource,
+        MICRO_SAVE_MODE: microSaveMode,
+        MICRO_SAVE_MIN_INR: Math.max(1, Math.round(Number(microSaveMinStr) || 10)),
+        MICRO_SAVE_MAX_INR: Math.max(1, Math.round(Number(microSaveMaxStr) || 50)),
+        HEADLINE_CPI_PCT: Math.max(0, Number(headlineCpiStr) || 5),
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.settings }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyAllowance }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyMicroSave }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboardSummary }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.wishlist }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.personalInflation }),
+      ]);
+      setSavedBanner(true);
+      setTimeout(() => setSavedBanner(false), 2500);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const persistLimitsToSheet = (nextCard: number, nextBank: number) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -488,6 +574,129 @@ export const AccountView: React.FC<AccountViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Budget, Daily Allowance & Micro-Save Settings (Synced to Google Sheets Settings Tab) */}
+      <form onSubmit={handleSaveSheetSettings} className="velvet-card p-4 space-y-3.5 shadow-xl font-mono">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-bold text-white uppercase tracking-wider">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#FBD8B3]" />
+            <span>Engine Settings</span>
+          </div>
+          {savedBanner && (
+            <span className="text-[10px] text-[#A8E6CF] font-bold flex items-center gap-1">
+              <Check className="w-3 h-3" />
+              Saved to Sheet
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+              Monthly Budget (₹)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="500"
+              value={monthlyBudgetStr}
+              onChange={(e) => setMonthlyBudgetStr(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#FBD8B3]"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+              Salary Day (1–31)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="31"
+              value={salaryDayStr}
+              onChange={(e) => setSalaryDayStr(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#FBD8B3]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+            Daily Allowance Source
+          </label>
+          <select
+            value={allowanceSource}
+            onChange={(e) => setAllowanceSource(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#FBD8B3]"
+          >
+            <option value="monthly_budget">Monthly Budget (Setting above)</option>
+            <option value="envelopes">Sum of Envelope Budgets</option>
+            <option value="income">Last Month Income</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+            Daily Micro-Save Rule
+          </label>
+          <select
+            value={microSaveMode}
+            onChange={(e) => setMicroSaveMode(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#FBD8B3]"
+          >
+            <option value="reward_low_spend">Reward Low Spend (₹0 → Max, Splurge → Min)</option>
+            <option value="tax_high_spend">Tax High Spend (Splurge → Max, ₹0 → Min)</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+              Min Save (₹)
+            </label>
+            <input
+              type="number"
+              min="1"
+              value={microSaveMinStr}
+              onChange={(e) => setMicroSaveMinStr(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#FBD8B3]"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+              Max Save (₹)
+            </label>
+            <input
+              type="number"
+              min="1"
+              value={microSaveMaxStr}
+              onChange={(e) => setMicroSaveMaxStr(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#FBD8B3]"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">
+              CPI Bench (%)
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              value={headlineCpiStr}
+              onChange={(e) => setHeadlineCpiStr(e.target.value)}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-bold text-white focus:outline-none focus:border-[#FBD8B3]"
+            />
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={savingSettings}
+          className="w-full py-2.5 px-4 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{savingSettings ? 'Saving to Google Sheet...' : 'Save Settings'}</span>
+        </button>
+      </form>
 
       {/* Google Sheets Data Source */}
       <div className="velvet-card p-4 space-y-3 shadow-xl">

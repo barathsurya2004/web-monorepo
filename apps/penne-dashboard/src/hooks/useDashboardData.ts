@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, wishlistApi, subscriptionsApi } from '../services/api';
+import { api, wishlistApi, subscriptionsApi, savingsApi } from '../services/api';
 import {
   User,
   Transaction,
@@ -18,6 +18,11 @@ export const QUERY_KEYS = {
   dashboardSummary: ['dashboardSummary'] as const,
   wishlist: ['wishlist'] as const,
   subscriptions: ['subscriptions'] as const,
+  dailyAllowance: ['dailyAllowance'] as const,
+  dailyMicroSave: ['dailyMicroSave'] as const,
+  savings: ['savings'] as const,
+  settings: ['settings'] as const,
+  personalInflation: ['personalInflation'] as const,
   monthlyInsights: (year: number, month: number) => ['monthlyInsights', year, month] as const,
 };
 
@@ -112,9 +117,36 @@ export function useDashboardData(isAuthenticated: boolean) {
     queryKey: QUERY_KEYS.subscriptions,
     queryFn: () => subscriptionsApi.getSubscriptions(),
     enabled: isAuthenticated,
-    staleTime: 1000 * 60 * 2,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+  });
+
+  const dailyAllowanceQuery = useQuery({
+    queryKey: QUERY_KEYS.dailyAllowance,
+    queryFn: () => api.getDailyAllowance(),
+    enabled: isAuthenticated,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+  });
+
+  const dailyMicroSaveQuery = useQuery({
+    queryKey: QUERY_KEYS.dailyMicroSave,
+    queryFn: () => api.getDailyMicroSave(),
+    enabled: isAuthenticated,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+  });
+
+  const savingsQuery = useQuery({
+    queryKey: QUERY_KEYS.savings,
+    queryFn: () => savingsApi.getSavingsSummary(),
+    enabled: isAuthenticated,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   // Optimistic Create Transaction Mutation
@@ -284,6 +316,8 @@ export function useDashboardData(isAuthenticated: boolean) {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboardSummary });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.categories });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.envelopes });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyAllowance });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyMicroSave });
     },
   });
 
@@ -314,6 +348,12 @@ export function useDashboardData(isAuthenticated: boolean) {
     isLoadingWishlist: wishlistQuery.isLoading,
     subscriptionsSummary: subscriptionsQuery.data || null,
     isLoadingSubscriptions: subscriptionsQuery.isLoading,
+    dailyAllowance: dailyAllowanceQuery.data || null,
+    isLoadingDailyAllowance: dailyAllowanceQuery.isLoading,
+    dailyMicroSave: dailyMicroSaveQuery.data || null,
+    isLoadingDailyMicroSave: dailyMicroSaveQuery.isLoading,
+    savingsSummary: savingsQuery.data || null,
+    isLoadingSavings: savingsQuery.isLoading,
     refetchAll: async () => {
       api.clearEnvelopeCache(true);
       await Promise.allSettled([
@@ -325,7 +365,11 @@ export function useDashboardData(isAuthenticated: boolean) {
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.envelopeGroups, exact: true }),
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.wishlist, exact: true }),
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.subscriptions, exact: true }),
+        queryClient.refetchQueries({ queryKey: QUERY_KEYS.dailyAllowance, exact: true }),
+        queryClient.refetchQueries({ queryKey: QUERY_KEYS.dailyMicroSave, exact: true }),
+        queryClient.refetchQueries({ queryKey: QUERY_KEYS.savings, exact: true }),
         queryClient.invalidateQueries({ queryKey: ['monthlyInsights'] }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.personalInflation }),
       ]);
     },
     createTxnMutation,

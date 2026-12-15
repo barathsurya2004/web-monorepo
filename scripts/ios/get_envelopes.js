@@ -3,83 +3,121 @@
 // icon-color: blue; icon-glyph: wallet;
 
 /**
- * Scriptable script to fetch user envelopes from Penne API.
- * Designed for iOS Scriptable & Apple Shortcuts integration.
+ * Penne Get Categories (iOS Scriptable & Apple Shortcuts)
+ * Fetches active budget categories from Google Sheets via Apps Script.
+ * Uses the same iOS Keychain key (`PENNE_API_KEY`) as `budget_widget.js`.
  *
- * Output format for Apple Shortcuts:
- * Returns an array of Envelope objects: [{ id, name, display_label, ... }]
- * You can feed this directly into "Choose from List" in Apple Shortcuts.
+ * Output for Apple Shortcuts:
+ * Array of category objects: [{ id, name, group, monthly_limit_inr, cadence, display_label }]
+ * Feed directly into "Choose from List" in Apple Shortcuts -> pass selected item to "Send Shortcut Intent".
  */
 
 // ==========================================
-// CONFIGURATION
+// CONFIG
 // ==========================================
-// Base URL of your Penne backend server (e.g., "http://192.168.1.X:8080" or "https://xxxx.ngrok-free.app")
-const BASE_URL = "https://yak-crisp-vulture.ngrok-free.app/";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwyg1XlUL6_hM60DO7iw8ptdU4GAKqkkpq8AL3kuvvXQdhyITLvGJGOBb5Ufc-MQdfK/exec";
+const KEYCHAIN_API_KEY = "PENNE_API_KEY";
 
-// Test/User credentials (matches default Penne user session)
-const USER_UUID = "f66dcebd-e275-4b22-83bd-e446e0a45624";
-const BEARER_TOKEN = "f66dcebd-e275-4b22-83bd-e446e0a45624";
+function getKeychainKey() {
+  try {
+    if (Keychain.contains(KEYCHAIN_API_KEY)) {
+      const v = Keychain.get(KEYCHAIN_API_KEY);
+      return v && v.trim() ? v.trim() : null;
+    }
+  } catch (e) {
+    console.warn("Keychain read error: " + e);
+  }
+  return null;
+}
+
+async function resolveApiKey(paramObj) {
+  let apiKey = paramObj.key || getKeychainKey();
+  if (!apiKey && !config.runsInShortcuts && !config.runsWithSiri) {
+    const alert = new Alert();
+    alert.title = "Penne Vault Setup";
+    alert.message = "Enter your Penne Access Key (API_KEY). Shared securely in iOS Keychain with your Penne widget & shortcuts.";
+    alert.addSecureTextField("Access Key (API_KEY)", "");
+    alert.addAction("Save");
+    alert.addCancelAction("Cancel");
+    const idx = await alert.presentAlert();
+    if (idx === 0) {
+      apiKey = (alert.textFieldValue(0) || "").trim();
+      if (apiKey) Keychain.set(KEYCHAIN_API_KEY, apiKey);
+    }
+  }
+  return apiKey;
+}
 
 // ==========================================
 // MAIN EXECUTION
 // ==========================================
 async function main() {
-  let baseUrl = BASE_URL;
-  let userUuid = USER_UUID;
-  let token = BEARER_TOKEN;
-
-  // Allow overriding configuration dynamically from Apple Shortcuts input parameter
+  let paramObj = {};
   if (args.shortcutParameter) {
     try {
-      const input = typeof args.shortcutParameter === "string"
+      paramObj = typeof args.shortcutParameter === "string"
         ? JSON.parse(args.shortcutParameter)
         : args.shortcutParameter;
-      if (input.baseUrl) baseUrl = input.baseUrl;
-      if (input.userUuid) userUuid = input.userUuid;
-      if (input.token) token = input.token;
-    } catch (e) {
-      console.log("Shortcut parameter was not JSON, using script default config.");
+    } catch (_e) {
+      paramObj = {};
     }
   }
 
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/envelopes?user_uuid=${encodeURIComponent(userUuid)}`;
-  console.log(`Fetching envelopes from: ${endpoint}`);
+  const url = paramObj.url || APPS_SCRIPT_URL;
+  const apiKey = await resolveApiKey(paramObj);
+
+  if (!apiKey) {
+    const err = { error: "Missing PENNE_API_KEY in iOS Keychain. Run this script once in Scriptable to save it." };
+    console.error(err.error);
+    if (config.runsInShortcuts || config.runsWithSiri) Script.setShortcutOutput(err);
+    Script.complete();
+    return;
+  }
+
+  const sep = url.includes("?") ? "&" : "?";
+  const endpoint = `${url}${sep}key=${encodeURIComponent(apiKey)}&action=bootstrap&limit=1`;
 
   try {
     const req = new Request(endpoint);
     req.method = "GET";
-    req.headers = {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${token}`,
-      "ngrok-skip-browser-warning": "true"
-    };
-
+    req.timeoutInterval = 15;
     const response = await req.loadJSON();
 
-    if (!Array.isArray(response)) {
-      throw new Error(`Invalid response format from server: ${JSON.stringify(response)}`);
+    if (!response || response.error) {
+      throw new Error(response?.error || "Invalid response from Apps Script");
     }
 
-    // Map envelopes to user-friendly objects for Apple Shortcuts
-    const envelopeList = response.map(env => ({
-      id: env.id,
-      name: env.name || `Envelope #${env.id.slice(-4)}`,
-      envelope_group_id: env.envelope_group_id,
-      is_system: !!env.is_system,
-      display_label: `${env.name || 'Envelope'} (${env.id})`
-    }));
+    const categories = Array.isArray(response.categories) ? response.categories : [];
+    const list = categories
+      .filter((c) => {
+        const name = String(c.Category || "").trim();
+        if (!name) return false;
+        const upper = name.toUpperCase();
+        return upper !== "INCOME" && upper !== "TRANSFER" && upper !== "UNCATEGORIZED";
+      })
+      .map((c) => {
+        const name = String(c.Category || "").trim();
+        const id = String(c.ID || "").trim();
+        const limit = Number(c["Monthly Limit (INR)"] ?? c["Monthly Limit"] ?? c.Budget) || 0;
+        const cadence = String(c.Cadence || "monthly").trim().toLowerCase();
+        return {
+          id,
+          name,
+          group: String(c.Group || "").trim(),
+          monthly_limit_inr: limit,
+          cadence,
+          display_label: name
+        };
+      });
 
-    console.log(`Successfully retrieved ${envelopeList.length} envelopes.`);
-
+    console.log(`Retrieved ${list.length} categories.`);
     if (config.runsInShortcuts || config.runsWithSiri) {
-      // Pass the envelope list back to Apple Shortcuts / Siri workflow
-      Script.setShortcutOutput(envelopeList);
+      Script.setShortcutOutput(list);
     } else {
-      console.log(JSON.stringify(envelopeList, null, 2));
+      console.log(JSON.stringify(list, null, 2));
     }
   } catch (err) {
-    console.error(`Error fetching envelopes: ${err.message || err}`);
+    console.error(`Error fetching categories: ${err.message || err}`);
     if (config.runsInShortcuts || config.runsWithSiri) {
       Script.setShortcutOutput({ error: err.message || String(err) });
     }

@@ -36,6 +36,7 @@ import { QUERY_KEYS } from '../hooks/useDashboardData';
 import { PageTagHeader } from './PageTagHeader';
 import { EnvelopeMonogramBadge } from '../utils/envelopeVisuals';
 import { SpendingHeatmap } from './SpendingHeatmap';
+import { PersonalInflationCard } from './PersonalInflationCard';
 
 interface InsightsPageProps {
   transactions?: Transaction[];
@@ -668,6 +669,9 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
               </div>
             )}
           </div>
+
+          {/* BE-Computed Personal Inflation Index (Personal CPI) */}
+          <PersonalInflationCard />
         </>
       )}
     </div>

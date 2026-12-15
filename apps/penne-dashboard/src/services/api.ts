@@ -14,6 +14,11 @@ import {
   SubscriptionStatus,
   SubscriptionSummary,
   MonthlyInsightsReport,
+  DailyAllowanceSummary,
+  DailyMicroSaveState,
+  SavingsSummary,
+  SavingsPot,
+  PersonalInflationReport,
 } from '@packages/types';
 
 // Google Sheets (Apps Script v3 — Read + Write) Configuration
@@ -104,6 +109,7 @@ interface SummaryStats {
   currIncome: number;
   cardSpent: number;
   bankSpent: number;
+  lockedSavingsCycle?: number;
   spentByCategory: Record<string, number>;
   spentByCategoryId?: Record<string, number>;
 }
@@ -121,6 +127,9 @@ interface BootstrapResponse {
   settings?: Partial<SheetSettings>;
   subscriptions?: RawSubscriptionRow[];
   wishlist?: RawWishlistRow[];
+  dailyAllowance?: DailyAllowanceSummary | null;
+  dailyMicroSave?: DailyMicroSaveState | null;
+  savingsSummary?: SavingsSummary | null;
 }
 
 interface TransactionsPageResponse {
@@ -163,6 +172,9 @@ interface SheetSnapshot {
   settings: SheetSettings;
   subscriptions: Subscription[];
   wishlistItems: WishlistItem[];
+  dailyAllowance: DailyAllowanceSummary | null;
+  dailyMicroSave: DailyMicroSaveState | null;
+  savingsSummary: SavingsSummary | null;
   nextCursor: number | null;
   hasMore: boolean;
   totalCount: number;
@@ -931,6 +943,9 @@ export class PenneApiClient {
       settings,
       subscriptions,
       wishlistItems,
+      dailyAllowance: payload.dailyAllowance || null,
+      dailyMicroSave: payload.dailyMicroSave || null,
+      savingsSummary: payload.savingsSummary || null,
       nextCursor,
       hasMore,
       totalCount,
@@ -1024,7 +1039,9 @@ export class PenneApiClient {
     let currIncomeE5 = amountToE5(Math.max(0, stats.currIncome || 0));
     const cardSpentE5 = amountToE5(Math.max(0, stats.cardSpent || 0));
     const bankSpentE5 = amountToE5(Math.max(0, stats.bankSpent || 0));
+    const lockedSavingsE5 = amountToE5(Math.max(0, stats.lockedSavingsCycle || 0));
     const totalExpenseE5 = cardSpentE5 + bankSpentE5;
+    const totalCommittedOutflowE5 = totalExpenseE5 + lockedSavingsE5;
 
     let baseIncomeE5 = prevIncomeE5;
     if (baseIncomeE5 === 0 && currIncomeE5 > 0) {
@@ -1035,11 +1052,11 @@ export class PenneApiClient {
     let bufferedUsedE5 = 0;
     let totalRemainingE5 = 0;
 
-    if (totalExpenseE5 <= baseIncomeE5) {
-      totalRemainingE5 = baseIncomeE5 - totalExpenseE5;
+    if (totalCommittedOutflowE5 <= baseIncomeE5) {
+      totalRemainingE5 = baseIncomeE5 - totalCommittedOutflowE5;
       bufferedUsedE5 = 0;
     } else {
-      const deficit = totalExpenseE5 - baseIncomeE5;
+      const deficit = totalCommittedOutflowE5 - baseIncomeE5;
       if (deficit <= currIncomeE5) {
         bufferedUsedE5 = deficit;
         totalRemainingE5 = 0;
@@ -1059,6 +1076,7 @@ export class PenneApiClient {
       buffered_used_e5: bufferedUsedE5,
       buffered_remaining_e5: bufferedRemainingE5,
       total_expense_e5: totalExpenseE5,
+      locked_savings_e5: lockedSavingsE5,
       total_remaining_e5: totalRemainingE5,
       card_spent_e5: cardSpentE5,
       card_limit_e5: amountToE5(cardLimit),
@@ -1081,6 +1099,22 @@ export class PenneApiClient {
       cardLimit,
       bankLimit
     );
+  }
+
+  async getDailyAllowance(): Promise<DailyAllowanceSummary | null> {
+    const snap = await this.fetchSheetSnapshot();
+    return snap.dailyAllowance;
+  }
+
+  async getDailyMicroSave(): Promise<DailyMicroSaveState | null> {
+    const snap = await this.fetchSheetSnapshot();
+    return snap.dailyMicroSave;
+  }
+
+  async getPersonalInflation(): Promise<PersonalInflationReport> {
+    return await this.fetchAppsScript<PersonalInflationReport & { error?: string }>({
+      action: 'inflation',
+    });
   }
 
   async getMonthlyInsights(year: number, month: number): Promise<MonthlyInsightsReport> {
@@ -1730,5 +1764,98 @@ export const subscriptionsApi = {
   async renewSubscription(id: string): Promise<{ message: string; transaction?: any }> {
     const res = await api.postAppsScript<any>('renew_subscription', { id });
     return { message: 'Subscription renewed & logged to Transactions', transaction: res?.transaction };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Savings Vaults & Daily Micro-Save API (BE-Computed in Apps Script v5)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CreateSavingsPotPayload {
+  name: string;
+  pot_type: string;
+  target_amount_inr: number;
+  current_balance_inr?: number;
+  is_default?: boolean;
+  notes?: string;
+}
+
+export interface UpdateSavingsPotPayload extends Partial<CreateSavingsPotPayload> {
+  id: string;
+  status?: string;
+}
+
+export interface ClaimDailySavePayload {
+  date?: string;
+  amount_inr: number;
+  destination_type: 'savings' | 'wishlist';
+  destination_id: string;
+  note?: string;
+}
+
+export const savingsApi = {
+  async getSavingsSummary(): Promise<SavingsSummary> {
+    const snap = await api.fetchSheetSnapshot();
+    return (
+      snap.savingsSummary || {
+        total_saved_inr: 0,
+        month_deposited_inr: 0,
+        month_withdrawn_inr: 0,
+        lockedThisCycleInr: 0,
+        lockedBeforeTodayInr: 0,
+        lockedTodayInr: 0,
+        default_pot_id: null,
+        pots: [],
+        recent_entries: [],
+      }
+    );
+  },
+
+  async createPot(payload: CreateSavingsPotPayload): Promise<SavingsPot> {
+    const created = await api.postAppsScript<any>('create_savings_pot', payload);
+    return {
+      id: String(created?.ID || `sav-${Date.now()}`),
+      name: payload.name,
+      pot_type: payload.pot_type,
+      target_amount_inr: payload.target_amount_inr || 0,
+      current_balance_inr: payload.current_balance_inr || 0,
+      progress_pct:
+        payload.target_amount_inr > 0
+          ? Math.min(100, Math.round(((payload.current_balance_inr || 0) / payload.target_amount_inr) * 100))
+          : 0,
+      remaining_to_target_inr: Math.max(0, (payload.target_amount_inr || 0) - (payload.current_balance_inr || 0)),
+      is_default: Boolean(payload.is_default),
+      status: 'active',
+      notes: payload.notes,
+    };
+  },
+
+  async updatePot(payload: UpdateSavingsPotPayload): Promise<{ message: string }> {
+    await api.postAppsScript('update_savings_pot', payload);
+    return { message: 'Savings vault updated' };
+  },
+
+  async deletePot(id: string): Promise<{ message: string }> {
+    await api.postAppsScript('delete_savings_pot', { id });
+    return { message: 'Savings vault deleted' };
+  },
+
+  async transfer(
+    potId: string,
+    amountInr: number,
+    direction: 'deposit' | 'withdraw',
+    note?: string
+  ): Promise<any> {
+    return await api.postAppsScript('savings_transfer', {
+      pot_id: potId,
+      amount_inr: amountInr,
+      direction,
+      source: 'manual',
+      note,
+    });
+  },
+
+  async claimDailySave(payload: ClaimDailySavePayload): Promise<any> {
+    return await api.postAppsScript('claim_daily_save', payload);
   },
 };

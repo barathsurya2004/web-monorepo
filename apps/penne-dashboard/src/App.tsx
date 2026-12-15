@@ -17,9 +17,12 @@ import { TransactionsPage } from './components/TransactionsPage';
 import { BudgetPage } from './components/BudgetPage';
 import { AccountView } from './components/AccountView';
 import { WishlistPage } from './components/WishlistPage';
+import { SavingsView } from './components/SavingsView';
 import { InsightsPage } from './components/InsightsPage';
 import { BottomTabBar, NavTab } from './components/BottomTabBar';
 import { VaultLockScreen } from './components/VaultLockScreen';
+import { PageTagHeader } from './components/PageTagHeader';
+import { PiggyBank, ShoppingBag } from 'lucide-react';
 import {
   NewTxnModal,
   NewCategoryModal,
@@ -59,6 +62,7 @@ const AppInner: React.FC = () => {
 
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => api.hasAccessKey());
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [vaultSubTab, setVaultSubTab] = useState<'savings' | 'wishlist'>('savings');
   const [previousTab, setPreviousTab] = useState<NavTab>('home');
   const [isServerOffline, setIsServerOffline] = useState<boolean>(false);
   const [isLoadingMoreTxns, setIsLoadingMoreTxns] = useState<boolean>(false);
@@ -99,6 +103,11 @@ const AppInner: React.FC = () => {
     isLoadingCategories,
     isLoadingEnvelopes,
     isLoadingGroups,
+    dailyAllowance,
+    isLoadingDailyAllowance,
+    dailyMicroSave,
+    savingsSummary,
+    isLoadingSavings,
     isFetching,
     isError,
     error,
@@ -200,6 +209,8 @@ const AppInner: React.FC = () => {
 
   const refreshSummarySilent = () => {
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboardSummary });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyAllowance });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dailyMicroSave });
   };
 
   const refreshTransactionsSilent = () => {
@@ -580,7 +591,12 @@ const AppInner: React.FC = () => {
             envelopeGroups={envelopeGroups}
             categories={categories}
             wishlistItemsMap={wishlistItemsMap}
+            wishlistForecast={wishlistForecast}
             dashboardSummary={dashboardSummary}
+            dailyAllowance={dailyAllowance}
+            dailyMicroSave={dailyMicroSave}
+            savingsSummary={savingsSummary}
+            isLoadingDailyAllowance={isLoadingDailyAllowance}
             isServerOffline={isServerOffline}
             isMockMode={false}
             onRetryConnection={handleRefreshData}
@@ -649,7 +665,57 @@ const AppInner: React.FC = () => {
           />
         )}
 
-        {activeTab === 'wishlist' && <WishlistPage />}
+        {activeTab === 'wishlist' && (
+          <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 pb-28 overflow-x-hidden animate-fadeIn">
+            <PageTagHeader
+              title={vaultSubTab === 'savings' ? 'Savings Vaults' : 'Wishlist & Goals'}
+              dotColor={vaultSubTab === 'savings' ? '#A8E6CF' : '#C8B6FF'}
+              badgeText={
+                vaultSubTab === 'savings'
+                  ? `${savingsSummary?.pots?.length || 0} Vault${(savingsSummary?.pots?.length || 0) === 1 ? '' : 's'}`
+                  : `${wishlistForecast?.items?.length || 0} Goals`
+              }
+            />
+
+            {/* Segmented Toggle: Savings Vaults | Wishlist */}
+            <div className="flex items-center p-1 rounded-2xl bg-[#14122B]/90 border border-white/10 shadow-inner">
+              <button
+                type="button"
+                onClick={() => setVaultSubTab('savings')}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+                  vaultSubTab === 'savings'
+                    ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <PiggyBank className="w-3.5 h-3.5 text-[#A8E6CF]" />
+                <span>Savings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setVaultSubTab('wishlist')}
+                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+                  vaultSubTab === 'wishlist'
+                    ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-[#C8B6FF]" />
+                <span>Wishlist</span>
+              </button>
+            </div>
+
+            {vaultSubTab === 'savings' ? (
+              <SavingsView
+                savingsSummary={savingsSummary}
+                microSave={dailyMicroSave}
+                isLoading={isLoadingSavings}
+              />
+            ) : (
+              <WishlistPage />
+            )}
+          </div>
+        )}
 
         {activeTab === 'insights' && (
           <InsightsPage
@@ -700,6 +766,7 @@ const AppInner: React.FC = () => {
           onNavigateToWishlist={() => {
             setIsEditTxnModalOpen(false);
             setSelectedTxnForEdit(null);
+            setVaultSubTab('wishlist');
             setActiveTab('wishlist');
           }}
         />

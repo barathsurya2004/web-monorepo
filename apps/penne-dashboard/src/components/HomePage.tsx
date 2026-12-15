@@ -1,5 +1,19 @@
 import React, { useMemo } from 'react';
-import { Transaction, Envelope, EnvelopeGroup, DashboardSummary, ActiveCategory, e5ToAmount, parseUtcDate } from '@packages/types';
+import {
+  Transaction,
+  Envelope,
+  EnvelopeGroup,
+  DashboardSummary,
+  ActiveCategory,
+  DailyAllowanceSummary,
+  DailyMicroSaveState,
+  SavingsSummary,
+  e5ToAmount,
+  parseUtcDate,
+} from '@packages/types';
+import { WishlistForecastSummary } from '../services/api';
+import { DailyAllowanceCard } from './DailyAllowanceCard';
+import { DailyMicroSaveCard } from './DailyMicroSaveCard';
 import { Button } from '@packages/ui';
 import {
   ArrowUpRight,
@@ -24,7 +38,12 @@ interface HomePageProps {
   envelopeGroups?: EnvelopeGroup[];
   categories?: ActiveCategory[];
   wishlistItemsMap?: Map<string, any>;
+  wishlistForecast?: WishlistForecastSummary | null;
   dashboardSummary?: DashboardSummary | null;
+  dailyAllowance?: DailyAllowanceSummary | null;
+  dailyMicroSave?: DailyMicroSaveState | null;
+  savingsSummary?: SavingsSummary | null;
+  isLoadingDailyAllowance?: boolean;
   isServerOffline?: boolean;
   isMockMode?: boolean;
   onRetryConnection?: () => void;
@@ -64,7 +83,12 @@ export const HomePage: React.FC<HomePageProps> = ({
   envelopes = [],
   categories = [],
   wishlistItemsMap,
+  wishlistForecast,
   dashboardSummary,
+  dailyAllowance = null,
+  dailyMicroSave = null,
+  savingsSummary = null,
+  isLoadingDailyAllowance,
   isServerOffline,
   isMockMode,
   onRetryConnection,
@@ -297,6 +321,16 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
       )}
+
+      {/* BE-Computed Self-Healing Daily Allowance */}
+      <DailyAllowanceCard allowance={dailyAllowance} isLoading={isLoadingDailyAllowance} />
+
+      {/* BE-Computed Daily ₹10–₹50 Micro-Savings Challenge */}
+      <DailyMicroSaveCard
+        microSave={dailyMicroSave}
+        savingsSummary={savingsSummary}
+        wishlistForecast={wishlistForecast}
+      />
 
       {/* Alert if current expenses borrowed from next month's salary */}
       {dashboardSummary?.buffered_used_e5 && dashboardSummary.buffered_used_e5 > 0 ? (

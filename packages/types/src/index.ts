@@ -95,6 +95,7 @@ export interface DashboardSummary {
   buffered_used_e5?: number;
   buffered_remaining_e5?: number;
   total_expense_e5: number;
+  locked_savings_e5?: number;
   total_remaining_e5: number;
   card_spent_e5: number;
   card_limit_e5: number;
@@ -294,6 +295,146 @@ export interface MonthlyInsightsReport {
     delta_pct: number;
     is_lower: boolean;
   } | null;
+}
+
+// ============================================================================
+// BE-Computed Models: Daily Allowance, Daily Micro-Save, Savings, Personal CPI
+// ============================================================================
+
+export type DailyAllowanceStatus = 'thriving' | 'on_track' | 'healing' | 'over_cycle';
+
+export interface DailyAllowanceSummary {
+  cycle_start: string;
+  cycle_end: string;
+  today_date: string;
+  days_in_cycle: number;
+  day_of_cycle: number;
+  days_remaining: number;
+  allowance_source: string;
+  cycle_budget_inr: number;
+  upcoming_bills_inr: number;
+  locked_savings_cycle_inr: number;
+  locked_savings_today_inr: number;
+  discretionary_pool_inr: number;
+  spent_before_today_inr: number;
+  spent_today_inr: number;
+  baseline_daily_inr: number;
+  today_allowance_inr: number;
+  today_remaining_inr: number;
+  tomorrow_projected_inr: number;
+  tomorrow_delta_inr: number;
+  trailing_7d_avg_inr: number;
+  projected_zero_date: string | null;
+  days_vs_cycle_end: number;
+  projected_surplus_inr: number;
+  status: DailyAllowanceStatus;
+}
+
+export interface UnclaimedMicroSaveDay {
+  date: string;
+  spent_inr: number;
+  suggested_amount_inr: number;
+  tier_label: string;
+}
+
+export interface DailyMicroSaveState {
+  today_date: string;
+  mode: 'reward_low_spend' | 'tax_high_spend' | string;
+  min_inr: number;
+  max_inr: number;
+  spent_today_inr: number;
+  suggested_amount_inr: number;
+  tier_label: string;
+  tier_level: number;
+  claimed_today: boolean;
+  claimed_today_amount_inr: number;
+  claimed_today_target_name: string | null;
+  unclaimed_yesterday: UnclaimedMicroSaveDay | null;
+  current_streak_days: number;
+  longest_streak_days: number;
+  month_saved_inr: number;
+  all_time_saved_inr: number;
+  default_savings_pot_id: string | null;
+}
+
+export type SavingsPotType = 'emergency' | 'investment' | 'cash_reserve' | 'goal' | string;
+
+export interface SavingsPot {
+  id: string;
+  name: string;
+  pot_type: SavingsPotType;
+  target_amount_inr: number;
+  current_balance_inr: number;
+  progress_pct: number;
+  remaining_to_target_inr: number;
+  is_default: boolean;
+  status: string;
+  notes?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SavingsLedgerEntry {
+  id: string;
+  date: string;
+  timestamp?: string;
+  destination_type: 'savings' | 'wishlist' | string;
+  destination_id: string;
+  destination_name: string;
+  amount_inr: number;
+  direction: 'deposit' | 'withdraw' | string;
+  source: 'daily_micro_save' | 'manual' | 'surplus_sweep' | string;
+  note?: string;
+}
+
+export interface SavingsSummary {
+  total_saved_inr: number;
+  month_deposited_inr: number;
+  month_withdrawn_inr: number;
+  lockedThisCycleInr: number;
+  lockedBeforeTodayInr: number;
+  lockedTodayInr: number;
+  default_pot_id: string | null;
+  pots: SavingsPot[];
+  recent_entries: SavingsLedgerEntry[];
+}
+
+export interface CategoryInflationItem {
+  category_id: string;
+  category_name: string;
+  baseline_avg_ticket_inr: number;
+  recent_avg_ticket_inr: number;
+  price_inflation_pct: number;
+  baseline_monthly_freq: number;
+  recent_monthly_freq: number;
+  frequency_change_pct: number;
+  baseline_monthly_spend_inr: number;
+  recent_monthly_spend_inr: number;
+  total_creep_pct: number;
+  sample_count: number;
+}
+
+export interface MerchantPriceWatchItem {
+  merchant: string;
+  baseline_avg_inr: number;
+  recent_avg_inr: number;
+  change_pct: number;
+  count: number;
+}
+
+export interface PersonalInflationReport {
+  has_enough_data: boolean;
+  window_days: number;
+  baseline_start?: string;
+  recent_start?: string;
+  recent_end?: string;
+  overall_personal_cpi_pct: number;
+  headline_cpi_pct: number;
+  delta_vs_headline_pct: number;
+  verdict: string;
+  categories: CategoryInflationItem[];
+  merchants: MerchantPriceWatchItem[];
+  computed_at: string;
 }
 
 
