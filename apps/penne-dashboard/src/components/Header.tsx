@@ -1,167 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from '@packages/types';
-import { RefreshCw, Check } from 'lucide-react';
+import { RefreshCw, ExternalLink, CircleUserRound } from 'lucide-react';
 import { UserHeaderSkeleton } from './Skeleton';
-
-interface HeaderProps {
-  user: User | null;
-  sheetUrl?: string;
-  onRefresh?: () => void;
-  isLoadingUser?: boolean;
-  isLoadingAny?: boolean;
-  isFetching?: boolean;
-  isProfileActive?: boolean;
-  onOpenProfile?: () => void;
-}
-
-export const Header: React.FC<HeaderProps> = ({
-  user,
-  sheetUrl,
-  onRefresh,
-  isLoadingUser,
-  isLoadingAny,
-  isFetching = false,
-  isProfileActive = false,
-  onOpenProfile,
-}) => {
-  const userName = user?.name || 'Barath';
-  const firstLetter = userName.charAt(0).toUpperCase();
-
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced'>('idle');
-  const prevFetchingRef = useRef(isFetching);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (isFetching) {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      setSyncStatus('syncing');
-    } else if (prevFetchingRef.current && !isFetching) {
-      // Background rehydration or refetch has completed!
-      setSyncStatus('synced');
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => {
-        setSyncStatus('idle');
-      }, 2500);
-    }
-    prevFetchingRef.current = isFetching;
-
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [isFetching]);
-
-  const handleManualRefresh = () => {
-    if (syncStatus === 'syncing') return;
-    setSyncStatus('syncing');
-    if (onRefresh) onRefresh();
-  };
-
-  const isSpinning = syncStatus === 'syncing' || isLoadingAny;
-
-  return (
-    <>
-      {/* Dynamic Island Micro Sync Notification (Non-banner, floating micro-pill) */}
-      {syncStatus !== 'idle' && (
-        <aside
-          aria-live="polite"
-          aria-atomic="true"
-          className="fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-[60] pointer-events-none select-none transition-all duration-300"
-        >
-          {syncStatus === 'syncing' ? (
-            <div className="animate-sync-pill flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1735]/95 backdrop-blur-md border border-[#FBD8B3]/40 shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-[11px] font-mono text-[#FBD8B3]">
-              <RefreshCw className="w-3 h-3 animate-spin text-[#FBD8B3]" />
-              <span className="font-semibold tracking-wide">Syncing Google Sheet...</span>
-            </div>
-          ) : (
-            <div className="animate-bump flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#132A22]/95 backdrop-blur-md border border-[#A8E6CF]/50 shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-[11px] font-mono text-[#A8E6CF]">
-              <span className="w-3.5 h-3.5 rounded-full bg-[#A8E6CF]/20 flex items-center justify-center">
-                <Check className="w-2.5 h-2.5 text-[#A8E6CF]" />
-              </span>
-              <span className="font-semibold tracking-wide">Synced with Sheet</span>
-            </div>
-          )}
-        </aside>
-      )}
-
-      <header className="sticky top-0 z-30 w-full max-w-full overflow-x-clip bg-[#1A1735]/80 backdrop-blur-xl border-b border-white/[0.06] px-4 pt-[calc(env(safe-area-inset-top,0px)+0.8rem)] pb-2.5">
-        <div className="max-w-md mx-auto flex items-center justify-between gap-3 min-w-0">
-          {/* Left: Brand Logo & Title */}
-          <div className="min-w-0 flex flex-col justify-center">
-            <span className="text-[10px] font-bold tracking-widest text-slate-400 block uppercase font-mono leading-none mb-1">
-              Penne
-            </span>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-1.5 leading-tight">
-              Bill & <span className="text-[#FBD8B3]">Budget</span>
-            </h1>
-          </div>
-
-          {/* Right: Google Sheets Status Pill, Refresh Button & User Avatar */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Read-Only Google Sheet Link Pill */}
-            <a
-              href={sheetUrl || '#'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-9 px-3 rounded-full text-[11px] font-mono font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 border cursor-pointer hover:scale-105 active:scale-95 shrink-0 bg-[#FBD8B3] text-[#1A1835] border-[#FBD8B3] shadow-[0_0_14px_rgba(251,216,179,0.35)]"
-              title="Open Google Sheets Tracker (2-Way Sync)"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1A1835]"></span>
-              <span>Sheet</span>
-            </a>
-
-            {/* Data Rehydrate / Refresh Button */}
-            {onRefresh && (
-              <button
-                onClick={handleManualRefresh}
-                disabled={isSpinning}
-                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all duration-200 cursor-pointer shrink-0 ${
-                  syncStatus === 'syncing'
-                    ? 'bg-[#322E5C] text-[#FBD8B3] border-[#FBD8B3]/60 shadow-[0_0_14px_rgba(251,216,179,0.35)] scale-105'
-                    : syncStatus === 'synced'
-                    ? 'animate-bump bg-[#A8E6CF]/20 text-[#A8E6CF] border-[#A8E6CF]/60 shadow-[0_0_14px_rgba(168,230,207,0.35)]'
-                    : 'bg-[#232044] hover:bg-[#322E5C] text-slate-300 hover:text-[#FBD8B3] border-white/10 hover:scale-105 active:scale-90 disabled:opacity-50'
-                }`}
-                title={
-                  syncStatus === 'syncing'
-                    ? 'Syncing data with Google Sheet...'
-                    : syncStatus === 'synced'
-                    ? 'Synced with Google Sheet'
-                    : 'Refresh from Google Sheet'
-                }
-                aria-label="Refresh Data"
-              >
-                {syncStatus === 'synced' ? (
-                  <Check className="w-3.5 h-3.5 text-[#A8E6CF]" />
-                ) : (
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 transition-colors ${
-                      isSpinning ? 'animate-spin text-[#FBD8B3]' : ''
-                    }`}
-                  />
-                )}
-              </button>
-            )}
-
-            {/* User Avatar Circle - Open Profile/Settings */}
-            {isLoadingUser ? (
-              <UserHeaderSkeleton />
-            ) : (
-              <button
-                onClick={onOpenProfile}
-                className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-black shadow-[0_4px_12px_rgba(0,0,0,0.3)] shrink-0 transition-all duration-200 active:scale-95 cursor-pointer ${
-                  isProfileActive
-                    ? 'bg-[#FBD8B3] text-[#1A1835] border-2 border-[#FBD8B3] ring-2 ring-[#FBD8B3]/50 shadow-[0_0_16px_rgba(251,216,179,0.5)] scale-105'
-                    : 'bg-[#232044] text-[#FBD8B3] border-2 border-[#FBD8B3]/80 hover:border-[#FBD8B3] hover:shadow-[0_0_12px_rgba(251,216,179,0.4)] hover:scale-105'
-                }`}
-                title={`Logged in as ${userName} • Open Settings & Vault`}
-                aria-label={`${userName} - Settings & Profile`}
-              >
-                {firstLetter}
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-    </>
-  );
+interface HeaderProps { user: User | null; sheetUrl?: string; onRefresh?: () => void; isLoadingUser?: boolean; isLoadingAny?: boolean; isFetching?: boolean; isProfileActive?: boolean; onOpenProfile?: () => void; }
+export const Header: React.FC<HeaderProps> = ({ user, sheetUrl, onRefresh, isLoadingUser, isLoadingAny, isFetching = false, isProfileActive = false, onOpenProfile }) => {
+ const userName = user?.name || 'Your account';
+ const [syncStatus,setSyncStatus] = useState<'idle'|'syncing'|'synced'>('idle');
+ const wasFetching = useRef(isFetching);
+ const timeoutRef = useRef<ReturnType<typeof setTimeout>|null>(null);
+ useEffect(()=>{ if(isFetching){ if(timeoutRef.current) clearTimeout(timeoutRef.current); setSyncStatus('syncing'); } else if(wasFetching.current){ setSyncStatus('synced'); timeoutRef.current=setTimeout(()=>setSyncStatus('idle'),2200); } wasFetching.current=isFetching; return ()=>{if(timeoutRef.current)clearTimeout(timeoutRef.current)}; },[isFetching]);
+ const refresh=()=>{if(syncStatus==='syncing'||isLoadingAny)return;setSyncStatus('syncing');onRefresh?.()};
+ return <header className="app-header"><div className="app-header-inner">
+  <a href="#" className="brand-lockup" aria-label="Penne home"><span className="brand-mark">p.</span><span className="brand-word">penne<span className="brand-period">.</span><small>PERSONAL FINANCE</small></span></a>
+  <div className="header-tools"><span className="sync-label" aria-live="polite"><span className={`sync-dot ${syncStatus==='syncing'?'is-syncing':syncStatus==='synced'?'is-synced':''}`}/>{syncStatus==='syncing'?'Syncing':syncStatus==='synced'?'Up to date':'Your data is private'}</span>
+   {sheetUrl&&<a className="header-link" href={sheetUrl} target="_blank" rel="noopener noreferrer">Spreadsheet <ExternalLink size={13}/></a>}
+   {onRefresh&&<button className="icon-button" onClick={refresh} disabled={syncStatus==='syncing'||isLoadingAny} aria-label="Refresh data"><RefreshCw size={16} className={syncStatus==='syncing'||isLoadingAny?'spin':''}/></button>}
+   {isLoadingUser?<UserHeaderSkeleton/>:<button className={`profile-button ${isProfileActive?'active':''}`} onClick={onOpenProfile} aria-label={`Open settings for ${userName}`}><CircleUserRound size={17}/><span>{userName.split(' ')[0]}</span></button>}
+  </div></div></header>;
 };
