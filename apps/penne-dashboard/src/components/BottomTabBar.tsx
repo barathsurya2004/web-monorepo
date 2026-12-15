@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Wallet, ArrowLeftRight, PieChart, Plus, LineChart } from 'lucide-react';
+import { Wallet, ArrowLeftRight, PieChart, Plus, ShoppingBag, LineChart } from 'lucide-react';
 
 export type NavTab = 'home' | 'transactions' | 'budget' | 'wishlist' | 'insights' | 'account';
 
@@ -97,11 +97,12 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
         </aside>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar - Active tabs (Wishlist paused until added to Sheet) */}
+      {/* Mobile Fixed Bottom Navigation Bar - All 5 tabs */}
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md glass-dock px-2 pt-2 pb-[max(env(safe-area-inset-bottom,0px),0.75rem)] z-40 flex items-center justify-around select-none">
         {tab('home', <Wallet className="w-5 h-5" />, 'Overview')}
         {tab('transactions', <ArrowLeftRight className="w-5 h-5" />, 'Ledger')}
         {tab('budget', <PieChart className="w-5 h-5" />, 'Budgets')}
+        {tab('wishlist', <ShoppingBag className="w-5 h-5" />, 'Wishlist')}
         {tab('insights', <LineChart className="w-5 h-5" />, 'Insights')}
       </nav>
     </>

@@ -1,6 +1,13 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
-import { api, ApiEventListenerPayload, DEFAULT_PAGE_SIZE } from './services/api';
-import { Transaction } from '@packages/types';
+import { useQuery } from '@tanstack/react-query';
+import {
+  api,
+  ApiEventListenerPayload,
+  DEFAULT_PAGE_SIZE,
+  wishlistApi,
+  WishlistForecastSummary,
+} from './services/api';
+import { Transaction, ActiveCategory, EnvelopeGroup, Envelope } from '@packages/types';
 import { useDashboardData, QUERY_KEYS } from './hooks/useDashboardData';
 import { queryClient } from './services/queryClient';
 
@@ -9,10 +16,19 @@ import { HomePage } from './components/HomePage';
 import { TransactionsPage } from './components/TransactionsPage';
 import { BudgetPage } from './components/BudgetPage';
 import { AccountView } from './components/AccountView';
+import { WishlistPage } from './components/WishlistPage';
 import { InsightsPage } from './components/InsightsPage';
 import { BottomTabBar, NavTab } from './components/BottomTabBar';
 import { VaultLockScreen } from './components/VaultLockScreen';
-import { WishlistModalItem } from './components/Modals';
+import {
+  NewTxnModal,
+  NewCategoryModal,
+  EditTxnModal,
+  EditCategoryModal,
+  EditGroupModal,
+  WishlistTxnModal,
+  WishlistModalItem,
+} from './components/Modals';
 import { ToastProvider, useToast } from './components/AlertBanner';
 
 export interface ResourceLoadingStates {
@@ -23,8 +39,6 @@ export interface ResourceLoadingStates {
   envelopes: boolean;
   summary: boolean;
 }
-
-const EMPTY_WISHLIST_MAP = new Map<string, WishlistModalItem>();
 
 function extractRowCursorFromTxns(txns: Transaction[]): number | null {
   if (!txns || txns.length === 0) return null;
@@ -52,6 +66,16 @@ const AppInner: React.FC = () => {
   const [hasMoreTxns, setHasMoreTxns] = useState<boolean>(false);
   const mainRef = useRef<HTMLElement | null>(null);
 
+  // Modal State
+  const [isTxnModalOpen, setIsTxnModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [selectedTxnForEdit, setSelectedTxnForEdit] = useState<Transaction | null>(null);
+  const [isEditTxnModalOpen, setIsEditTxnModalOpen] = useState(false);
+  const [selectedEnvelopeForEdit, setSelectedEnvelopeForEdit] = useState<Envelope | null>(null);
+  const [isEditCategoryModalOpen, setIsEditCategoryModalOpen] = useState(false);
+  const [selectedGroupForEdit, setSelectedGroupForEdit] = useState<EnvelopeGroup | null>(null);
+  const [isEditGroupModalOpen, setIsEditGroupModalOpen] = useState(false);
+
   const handleOpenProfile = () => {
     if (activeTab === 'account') {
       setActiveTab(previousTab !== 'account' ? previousTab : 'home');
@@ -61,7 +85,7 @@ const AppInner: React.FC = () => {
     }
   };
 
-  // Single-user read-only data synced from Google Sheets via Apps Script v2 (cached + cursor paginated)
+  // Single-user 2-way synced data from Google Sheets via Apps Script v3
   const {
     user,
     transactions,
@@ -79,7 +103,33 @@ const AppInner: React.FC = () => {
     isError,
     error,
     refetchAll,
+    createTxnMutation,
   } = useDashboardData(isUnlocked);
+
+  // Wishlist forecast query for mapping wishlist allocations in ledger & modals
+  const { data: wishlistForecast } = useQuery<WishlistForecastSummary>({
+    queryKey: QUERY_KEYS.wishlist,
+    queryFn: () => wishlistApi.getWishlists(),
+    enabled: isUnlocked,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
+  });
+
+  const wishlistItemsMap = useMemo(() => {
+    const map = new Map<string, WishlistModalItem>();
+    if (wishlistForecast?.items) {
+      wishlistForecast.items.forEach((item) => {
+        map.set(item.item_id, {
+          id: item.item_id,
+          title: item.item_title,
+          target_amount_e5: item.target_amount_e5,
+          saved_amount_e5: item.saved_amount_e5,
+          status: item.remaining_amount_e5 <= 0 ? 'fulfilled' : 'active',
+        });
+      });
+    }
+    return map;
+  }, [wishlistForecast]);
 
   const handleUnlock = async (key: string) => {
     await api.unlockWithKey(key);
@@ -148,6 +198,296 @@ const AppInner: React.FC = () => {
     }
   };
 
+  const refreshSummarySilent = () => {
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboardSummary });
+  };
+
+  const refreshTransactionsSilent = () => {
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.transactions });
+  };
+
+  const refreshCategoriesSilent = () => {
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.categories });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.envelopes });
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.envelopeGroups });
+  };
+
+  // --- TRANSACTION CRUD HANDLERS ---
+
+  const handleCreateTxn = async (
+    amountE5: number,
+    txnType: string,
+    bankName: string,
+    envelopeId?: string | null,
+    createdAt?: string
+  ) => {
+    try {
+      await createTxnMutation.mutateAsync({
+        amountE5,
+        txnType,
+        paymentMethod: bankName,
+        envelopeId,
+        createdAt,
+      });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Transaction Failed',
+        message: err.message || 'Failed to create transaction',
+      });
+    }
+  };
+
+  const handleSelectTxnForEdit = (txn: Transaction) => {
+    setSelectedTxnForEdit(txn);
+    setIsEditTxnModalOpen(true);
+  };
+
+  const handleUpdateTxn = async (
+    txnId: string,
+    amountE5: number,
+    txnType: string,
+    bankName: string,
+    envelopeId?: string | null,
+    description?: string,
+    wishlistItemId?: string | null
+  ) => {
+    const prevTxns = queryClient.getQueryData<Transaction[]>(QUERY_KEYS.transactions) || [];
+    const existingTxn = prevTxns.find((t) => t.id === txnId);
+    const cachedEnvelopes = queryClient.getQueryData<Envelope[]>(QUERY_KEYS.envelopes) || [];
+    const systemEnv = cachedEnvelopes.find((e) => e && (e.is_system || e.name?.toLowerCase() === 'uncategorized'));
+    const resolvedEnvId = envelopeId || systemEnv?.id || null;
+
+    const optimisticTxn: Transaction = {
+      ...(existingTxn || {
+        id: txnId,
+        user_id: api.getUserUUID(),
+        country_iso2: 'IN',
+        created_at: new Date().toISOString(),
+      }),
+      amount_e5: Math.round(amountE5),
+      txn_type: txnType,
+      payment_method: bankName,
+      envelope_id: resolvedEnvId,
+      description: description !== undefined ? description : existingTxn?.description,
+      wishlist_item_id: wishlistItemId !== undefined ? wishlistItemId || undefined : existingTxn?.wishlist_item_id,
+    };
+
+    queryClient.setQueryData<Transaction[]>(QUERY_KEYS.transactions, (prev = []) =>
+      prev.map((t) => (t.id === txnId ? optimisticTxn : t))
+    );
+
+    try {
+      const updatedTxn = await api.updateTransaction(
+        txnId,
+        amountE5,
+        txnType,
+        bankName,
+        envelopeId,
+        existingTxn?.created_at,
+        description !== undefined ? description : existingTxn?.description,
+        wishlistItemId !== undefined ? wishlistItemId : existingTxn?.wishlist_item_id
+      );
+      queryClient.setQueryData<Transaction[]>(QUERY_KEYS.transactions, (prev = []) =>
+        prev.map((t) => (t.id === txnId ? updatedTxn : t))
+      );
+      refreshSummarySilent();
+      refreshTransactionsSilent();
+      refreshCategoriesSilent();
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.wishlist });
+    } catch (err: any) {
+      queryClient.setQueryData(QUERY_KEYS.transactions, prevTxns);
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Update Failed',
+        message: err.message || 'Failed to update transaction',
+      });
+    }
+  };
+
+  const handleDeleteTxn = async (txnId: string) => {
+    try {
+      await api.deleteTransaction(txnId);
+      queryClient.setQueryData<Transaction[]>(QUERY_KEYS.transactions, (prev = []) =>
+        prev.filter((t) => t.id !== txnId)
+      );
+      refreshSummarySilent();
+      refreshTransactionsSilent();
+      refreshCategoriesSilent();
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.wishlist });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Deletion Failed',
+        message: err.message || 'Failed to delete transaction',
+      });
+    }
+  };
+
+  // --- CATEGORY / ENVELOPE / GROUP CRUD HANDLERS ---
+
+  const handleCreateCategory = async (
+    groupId: string | null,
+    newGroupName: string | null,
+    categoryName: string,
+    targetAmountE5: number,
+    cadence: string
+  ) => {
+    try {
+      let targetGroupId = groupId;
+      if (!targetGroupId && newGroupName) {
+        const createdGroup = await api.createEnvelopeGroup(newGroupName);
+        targetGroupId = createdGroup.id;
+        queryClient.setQueryData<EnvelopeGroup[]>(QUERY_KEYS.envelopeGroups, (prev = []) => [
+          ...prev.filter((g) => g.id !== createdGroup.id),
+          createdGroup,
+        ]);
+      }
+
+      if (!targetGroupId) {
+        addToast({
+          type: 'warning',
+          title: 'Missing Group',
+          message: 'Please select or enter a valid Envelope Group',
+        });
+        return;
+      }
+
+      const { envelope } = await api.createCategory(targetGroupId, categoryName, targetAmountE5, cadence);
+
+      if (envelope && envelope.id) {
+        queryClient.setQueryData<Envelope[]>(QUERY_KEYS.envelopes, (prev = []) => [
+          ...prev.filter((e) => e.id !== envelope.id),
+          envelope,
+        ]);
+        queryClient.setQueryData<ActiveCategory[]>(QUERY_KEYS.categories, (prev = []) => [
+          ...prev.filter((c) => c.envelope_id !== envelope.id),
+          {
+            name: envelope.name || categoryName,
+            allocated_amount_e5: targetAmountE5,
+            spent_amount_e5: 0,
+            is_system: false,
+            currency: envelope.country_iso2 || 'IN',
+            cadence: envelope.cadence || cadence,
+            envelope_id: envelope.id,
+          },
+        ]);
+      }
+
+      refreshCategoriesSilent();
+      refreshTransactionsSilent();
+      refreshSummarySilent();
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Category Creation Failed',
+        message: err.message || 'Failed to create budget category',
+      });
+    }
+  };
+
+  const handleSelectEnvelopeForEdit = (env: Envelope) => {
+    setSelectedEnvelopeForEdit(env);
+    setIsEditCategoryModalOpen(true);
+  };
+
+  const handleSelectGroupForEdit = (group: EnvelopeGroup) => {
+    setSelectedGroupForEdit(group);
+    setIsEditGroupModalOpen(true);
+  };
+
+  const handleUpdateCategory = async (
+    id: string,
+    name: string,
+    targetAmountE5: number,
+    cadence: string,
+    envelopeGroupId?: string
+  ) => {
+    try {
+      const updatedEnv = await api.updateEnvelope(id, name, targetAmountE5, cadence, envelopeGroupId);
+      queryClient.setQueryData<Envelope[]>(QUERY_KEYS.envelopes, (prev = []) =>
+        prev.map((e) => (e.id === id ? updatedEnv : e))
+      );
+      queryClient.setQueryData<ActiveCategory[]>(QUERY_KEYS.categories, (prev = []) =>
+        prev.map((c) =>
+          c.envelope_id === id
+            ? { ...c, name, allocated_amount_e5: targetAmountE5, cadence }
+            : c
+        )
+      );
+      refreshCategoriesSilent();
+      refreshSummarySilent();
+      refreshTransactionsSilent();
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Update Failed',
+        message: err.message || 'Failed to update category',
+      });
+    }
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    try {
+      await api.deleteEnvelope(id);
+      queryClient.setQueryData<Envelope[]>(QUERY_KEYS.envelopes, (prev = []) =>
+        prev.filter((e) => e.id !== id)
+      );
+      queryClient.setQueryData<ActiveCategory[]>(QUERY_KEYS.categories, (prev = []) =>
+        prev.filter((c) => c.envelope_id !== id)
+      );
+      refreshCategoriesSilent();
+      refreshSummarySilent();
+      refreshTransactionsSilent();
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Deletion Failed',
+        message: err.message || 'Failed to delete category',
+      });
+    }
+  };
+
+  const handleUpdateGroup = async (id: string, name: string) => {
+    try {
+      const updatedGroup = await api.updateEnvelopeGroup(id, name);
+      queryClient.setQueryData<EnvelopeGroup[]>(QUERY_KEYS.envelopeGroups, (prev = []) =>
+        prev.map((g) => (g.id === id ? updatedGroup : g))
+      );
+      refreshCategoriesSilent();
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Update Failed',
+        message: err.message || 'Failed to update group',
+      });
+    }
+  };
+
+  const handleDeleteGroup = async (id: string) => {
+    try {
+      await api.deleteEnvelopeGroup(id);
+      queryClient.setQueryData<EnvelopeGroup[]>(QUERY_KEYS.envelopeGroups, (prev = []) =>
+        prev.filter((g) => g.id !== id)
+      );
+      refreshCategoriesSilent();
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: err.status || 'ERROR',
+        title: 'Deletion Failed',
+        message: err.message || 'Failed to delete group',
+      });
+    }
+  };
+
   const loadingState: ResourceLoadingStates = useMemo(() => ({
     user: isLoadingUser,
     transactions: isLoadingTransactions,
@@ -159,7 +499,6 @@ const AppInner: React.FC = () => {
 
   const isLoadingAny = useMemo(() => Object.values(loadingState).some(Boolean), [loadingState]);
 
-  // Automatically scroll to top when switching tabs
   useEffect(() => {
     const scrollToTop = () => {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
@@ -175,7 +514,6 @@ const AppInner: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [activeTab]);
 
-  // Subscribe to API status notifications
   useEffect(() => {
     const unsubscribe = api.onApiResult((event: ApiEventListenerPayload) => {
       addToast({
@@ -185,7 +523,7 @@ const AppInner: React.FC = () => {
         message: event.message,
         method: event.method,
         endpoint: event.endpoint,
-        duration: 2500,
+        duration: 2000,
       });
     });
 
@@ -194,7 +532,6 @@ const AppInner: React.FC = () => {
     };
   }, [addToast]);
 
-  // Track Sheets connectivity & auto-lock if key becomes unauthorized
   useEffect(() => {
     if (isError && error && api.isUnauthorizedError(error)) {
       handleLockVault();
@@ -242,11 +579,14 @@ const AppInner: React.FC = () => {
             envelopes={envelopes}
             envelopeGroups={envelopeGroups}
             categories={categories}
-            wishlistItemsMap={EMPTY_WISHLIST_MAP}
+            wishlistItemsMap={wishlistItemsMap}
             dashboardSummary={dashboardSummary}
             isServerOffline={isServerOffline}
             isMockMode={false}
             onRetryConnection={handleRefreshData}
+            onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
+            onOpenNewCategoryModal={() => setIsCategoryModalOpen(true)}
+            onSelectTxnForEdit={handleSelectTxnForEdit}
             onNavigateToTransactions={() => setActiveTab('transactions')}
             isLoadingTransactions={loadingState.transactions}
             isLoadingEnvelopes={loadingState.envelopes}
@@ -260,10 +600,12 @@ const AppInner: React.FC = () => {
             envelopeGroups={envelopeGroups}
             envelopes={envelopes}
             categories={categories}
-            wishlistItemsMap={EMPTY_WISHLIST_MAP}
+            wishlistItemsMap={wishlistItemsMap}
             isServerOffline={isServerOffline}
             isMockMode={false}
             onRetryConnection={handleRefreshData}
+            onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
+            onSelectTxnForEdit={handleSelectTxnForEdit}
             onLoadMore={handleLoadMoreTransactions}
             hasMore={hasMoreTxns}
             isLoadingMore={isLoadingMoreTxns}
@@ -281,6 +623,11 @@ const AppInner: React.FC = () => {
             isServerOffline={isServerOffline}
             isMockMode={false}
             onRetryConnection={handleRefreshData}
+            onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
+            onOpenNewCategoryModal={() => setIsCategoryModalOpen(true)}
+            onSelectTxnForEdit={handleSelectTxnForEdit}
+            onSelectEnvelopeForEdit={handleSelectEnvelopeForEdit}
+            onSelectGroupForEdit={handleSelectGroupForEdit}
             isLoadingCategories={loadingState.categories}
             isLoadingTransactions={loadingState.transactions}
             isLoadingEnvelopes={loadingState.envelopes}
@@ -302,20 +649,107 @@ const AppInner: React.FC = () => {
           />
         )}
 
+        {activeTab === 'wishlist' && <WishlistPage />}
+
         {activeTab === 'insights' && (
           <InsightsPage
             transactions={transactions}
+            onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
           />
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar (Read-only, no FAB) */}
+      {/* Mobile Fixed Bottom Navigation Bar + FAB */}
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={(tab) => {
           setPreviousTab(tab);
           setActiveTab(tab);
         }}
+        onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
+      />
+
+      {/* New Transaction Modal */}
+      <NewTxnModal
+        isOpen={isTxnModalOpen}
+        onClose={() => setIsTxnModalOpen(false)}
+        envelopes={envelopes}
+        groups={envelopeGroups}
+        onSubmit={handleCreateTxn}
+      />
+
+      {/* Edit Transaction Modal / Wishlist Transaction Modal */}
+      {selectedTxnForEdit && (
+        selectedTxnForEdit.wishlist_item_id ||
+        (selectedTxnForEdit.description && selectedTxnForEdit.description.toLowerCase().startsWith('wishlist'))
+      ) ? (
+        <WishlistTxnModal
+          isOpen={isEditTxnModalOpen}
+          onClose={() => {
+            setIsEditTxnModalOpen(false);
+            setSelectedTxnForEdit(null);
+          }}
+          transaction={selectedTxnForEdit}
+          wishlistItem={
+            selectedTxnForEdit?.wishlist_item_id
+              ? wishlistItemsMap.get(selectedTxnForEdit.wishlist_item_id)
+              : null
+          }
+          onSubmit={handleUpdateTxn}
+          onDelete={handleDeleteTxn}
+          onNavigateToWishlist={() => {
+            setIsEditTxnModalOpen(false);
+            setSelectedTxnForEdit(null);
+            setActiveTab('wishlist');
+          }}
+        />
+      ) : (
+        <EditTxnModal
+          isOpen={isEditTxnModalOpen}
+          onClose={() => {
+            setIsEditTxnModalOpen(false);
+            setSelectedTxnForEdit(null);
+          }}
+          transaction={selectedTxnForEdit}
+          envelopes={envelopes}
+          groups={envelopeGroups}
+          onSubmit={handleUpdateTxn}
+          onDelete={handleDeleteTxn}
+        />
+      )}
+
+      {/* New Category Modal */}
+      <NewCategoryModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        groups={envelopeGroups}
+        onSubmit={handleCreateCategory}
+      />
+
+      {/* Edit Category (Envelope) Modal */}
+      <EditCategoryModal
+        isOpen={isEditCategoryModalOpen}
+        onClose={() => {
+          setIsEditCategoryModalOpen(false);
+          setSelectedEnvelopeForEdit(null);
+        }}
+        envelope={selectedEnvelopeForEdit}
+        groups={envelopeGroups}
+        onUpdate={handleUpdateCategory}
+        onDelete={handleDeleteCategory}
+        onEditGroup={handleSelectGroupForEdit}
+      />
+
+      {/* Edit Envelope Group Modal */}
+      <EditGroupModal
+        isOpen={isEditGroupModalOpen}
+        onClose={() => {
+          setIsEditGroupModalOpen(false);
+          setSelectedGroupForEdit(null);
+        }}
+        group={selectedGroupForEdit}
+        onUpdate={handleUpdateGroup}
+        onDelete={handleDeleteGroup}
       />
     </div>
   );

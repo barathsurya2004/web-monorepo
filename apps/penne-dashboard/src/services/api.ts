@@ -8,12 +8,15 @@ import {
   ActiveCategory,
   DashboardSummary,
   amountToE5,
+  e5ToAmount,
   Subscription,
+  SubscriptionCycle,
+  SubscriptionStatus,
   SubscriptionSummary,
   MonthlyInsightsReport,
 } from '@packages/types';
 
-// Google Sheets (Apps Script v2) Configuration
+// Google Sheets (Apps Script v3 — Read + Write) Configuration
 // Access key is NEVER read from env/bundle — stored only in this browser's localStorage after unlocking.
 const APPS_SCRIPT_URL = (import.meta.env?.VITE_APPS_SCRIPT_URL || '').trim();
 const GOOGLE_SHEET_ID = (import.meta.env?.VITE_GOOGLE_SHEET_ID || '1i0Irv3-uAM9Hxu9G0aQvL6vcBJJRJbG_7qKukBcWhM4').trim();
@@ -30,23 +33,66 @@ const SINGLE_USER: User = {
   created_at: new Date().toISOString(),
 };
 
-// Raw Google Sheet row shapes returned by Apps Script v2
+// Raw Google Sheet row shapes returned by Apps Script v3
 interface RawTransactionRow {
   _row?: number;
+  ID?: string;
   'Date & Time'?: string;
   'Amount (INR)'?: number | string;
   Type?: string;
   'Account Type'?: string;
   Category?: string;
   'Merchant / Sender'?: string;
+  'Wishlist Item ID'?: string;
 }
 
 interface RawCategoryRow {
   Category?: string;
   Description?: string;
+  Group?: string;
+  'Monthly Limit (INR)'?: number | string;
   'Monthly Limit'?: number | string;
   Budget?: number | string;
-  Group?: string;
+  Cadence?: string;
+}
+
+interface RawSubscriptionRow {
+  ID?: string;
+  Name?: string;
+  'Amount (INR)'?: number | string;
+  'Billing Cycle'?: string;
+  'Next Billing Date'?: string;
+  'Account Type'?: string;
+  Category?: string;
+  Status?: string;
+  'Auto Renew'?: boolean | string;
+  'Merchant Pattern'?: string;
+  Notes?: string;
+  'Created At'?: string;
+  'Updated At'?: string;
+}
+
+interface RawWishlistRow {
+  ID?: string;
+  Title?: string;
+  'Target Amount (INR)'?: number | string;
+  'Saved Amount (INR)'?: number | string;
+  Priority?: number | string;
+  Urgency?: number | string;
+  Type?: string;
+  Status?: string;
+  'Target Date'?: string;
+  Notes?: string;
+  'Created At'?: string;
+  'Updated At'?: string;
+}
+
+export interface SheetSettings {
+  CARD_LIMIT_INR: number;
+  BANK_LIMIT_INR: number;
+  MONTHLY_BUDGET_INR: number;
+  SALARY_DAY: number;
+  [key: string]: number | string;
 }
 
 interface SummaryStats {
@@ -67,6 +113,9 @@ interface BootstrapResponse {
   hasMore?: boolean;
   totalCount?: number;
   summaryStats?: SummaryStats;
+  settings?: Partial<SheetSettings>;
+  subscriptions?: RawSubscriptionRow[];
+  wishlist?: RawWishlistRow[];
 }
 
 interface TransactionsPageResponse {
@@ -82,6 +131,12 @@ interface MonthResponse {
   year?: number;
   month?: number;
   transactions?: RawTransactionRow[];
+}
+
+interface PostResponse<T = any> {
+  ok?: boolean;
+  error?: string;
+  data?: T;
 }
 
 export interface TransactionPageResult {
@@ -100,6 +155,9 @@ interface SheetSnapshot {
   transactions: Transaction[];
   activeCategories: ActiveCategory[];
   summaryStats: SummaryStats | null;
+  settings: SheetSettings;
+  subscriptions: Subscription[];
+  wishlistItems: WishlistItem[];
   nextCursor: number | null;
   hasMore: boolean;
   totalCount: number;
@@ -123,6 +181,10 @@ function slugifyCategory(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '') || 'uncategorized';
+}
+
+function toCategoryCode(raw: string): string {
+  return slugifyCategory(raw).toUpperCase();
 }
 
 function formatCategoryName(raw: string): string {
@@ -166,7 +228,19 @@ function normalizeDateIso(raw?: string): string {
   return parsed.toISOString();
 }
 
-const READ_ONLY_ERROR = 'Dashboard is in read-only mode. Please edit entries directly in Google Sheets.';
+function normalizeDateYmd(raw?: string): string {
+  if (!raw) return new Date().toISOString().split('T')[0];
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  if (isNaN(parsed.getTime())) return new Date().toISOString().split('T')[0];
+  return parsed.toISOString().split('T')[0];
+}
+
+function envelopeIdToCategoryCode(envelopeId?: string | null): string {
+  if (!envelopeId) return 'UNCATEGORIZED';
+  return toCategoryCode(envelopeId.replace(/^env-/, ''));
+}
 
 export class PenneApiClient {
   private apiListeners: Set<ApiEventListener> = new Set();
@@ -240,7 +314,6 @@ export class PenneApiClient {
       throw new Error('Please enter your access key');
     }
 
-    // Validate against Apps Script bootstrap and prime snapshot cache in one call
     const payload = await this.fetchAppsScript<BootstrapResponse>(
       { action: 'bootstrap', limit: DEFAULT_PAGE_SIZE },
       trimmed
@@ -274,7 +347,7 @@ export class PenneApiClient {
   }
 
   public setUseMock(_useMock: boolean) {
-    // No-op in Google Sheets read-only mode
+    // No-op in Google Sheets mode
   }
 
   public isUsingMock(): boolean {
@@ -295,7 +368,7 @@ export class PenneApiClient {
     this.lockVault();
   }
 
-  // --- LOW-LEVEL APPS SCRIPT FETCHER ---
+  // --- LOW-LEVEL APPS SCRIPT GET & POST ---
 
   private async fetchAppsScript<T extends { error?: string }>(
     params: Record<string, string | number | undefined>,
@@ -342,7 +415,7 @@ export class PenneApiClient {
       const isTimeout = networkErr?.name === 'AbortError' || controller.signal.aborted;
       const message = isTimeout
         ? 'Google Sheets request timed out after 20 seconds.'
-        : 'Could not reach Google Sheets Apps Script endpoint. Check your internet connection or deployment URL.';
+        : 'Could not reach Google Sheets Apps Script endpoint.';
 
       this.notifyApiResult({
         endpoint: 'Google Sheets',
@@ -387,41 +460,208 @@ export class PenneApiClient {
     return payload;
   }
 
+  /**
+   * CORS-safe POST to Apps Script (uses text/plain so browsers skip OPTIONS preflight).
+   */
+  public async postAppsScript<T = any>(
+    action: string,
+    payload: Record<string, any> = {},
+    silent: boolean = false
+  ): Promise<T> {
+    if (!APPS_SCRIPT_URL) {
+      throw new Error('Missing VITE_APPS_SCRIPT_URL in apps/penne-dashboard/.env');
+    }
+    const keyToUse = this.getAccessKey();
+    if (!keyToUse) {
+      throw new Error('Unauthorized: Missing access key');
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+
+    let res: Response;
+    try {
+      res = await fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify({
+          key: keyToUse,
+          action,
+          payload,
+        }),
+        signal: controller.signal,
+      });
+    } catch (networkErr: any) {
+      clearTimeout(timeoutId);
+      const isTimeout = networkErr?.name === 'AbortError' || controller.signal.aborted;
+      const message = isTimeout
+        ? 'Write request to Google Sheets timed out.'
+        : 'Could not reach Google Sheets to save changes.';
+      this.notifyApiResult({
+        endpoint: action,
+        method: 'POST',
+        statusCode: isTimeout ? 'TIMEOUT' : 'NETWORK ERR',
+        type: 'error',
+        title: 'Save Failed',
+        message,
+      });
+      throw new Error(message);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const message = errText || `Apps Script POST failed (${res.status})`;
+      this.notifyApiResult({
+        endpoint: action,
+        method: 'POST',
+        statusCode: res.status,
+        type: 'error',
+        title: 'Save Failed',
+        message,
+      });
+      throw new Error(message);
+    }
+
+    const json = (await res.json()) as PostResponse<T>;
+    if (json.error) {
+      this.notifyApiResult({
+        endpoint: action,
+        method: 'POST',
+        statusCode: 'ERROR',
+        type: 'error',
+        title: 'Google Sheets Error',
+        message: json.error,
+      });
+      throw new Error(json.error);
+    }
+
+    // Invalidate local snapshot cache so subsequent reads reflect the write
+    this.clearEnvelopeCache(false);
+
+    if (!silent) {
+      this.notifyApiResult({
+        endpoint: action,
+        method: 'POST',
+        statusCode: 'SAVED',
+        type: 'success',
+        title: 'Saved to Google Sheets',
+        message: `Synced ${action.replace(/_/g, ' ')}`,
+      });
+    }
+
+    return json.data as T;
+  }
+
+  // --- ROW MAPPERS ---
+
+  private mapRawTransaction(
+    row: RawTransactionRow,
+    idx: number,
+    ensureEnvelope?: (rawCategory: string) => Envelope
+  ): Transaction {
+    const amountNum = parseAmountNumber(row['Amount (INR)']);
+    const rawCategory = String(row.Category || 'UNCATEGORIZED').trim() || 'UNCATEGORIZED';
+    const envId = ensureEnvelope
+      ? ensureEnvelope(rawCategory).id
+      : `env-${slugifyCategory(rawCategory)}`;
+    const merchantRaw = String(row['Merchant / Sender'] || '').trim();
+    const description = merchantRaw && merchantRaw.toUpperCase() !== 'N/A' ? merchantRaw : undefined;
+    const createdAt = normalizeDateIso(row['Date & Time']);
+    const explicitId = row.ID && String(row.ID).trim() ? String(row.ID).trim() : null;
+    const rowId = explicitId || (row._row ? `sheet-row-${row._row}` : `sheet-row-${idx + 2}`);
+    const wishlistItemId = row['Wishlist Item ID'] && String(row['Wishlist Item ID']).trim()
+      ? String(row['Wishlist Item ID']).trim()
+      : undefined;
+
+    return {
+      id: rowId,
+      user_id: SINGLE_USER_UUID,
+      envelope_id: envId,
+      amount_e5: amountToE5(Math.abs(amountNum)),
+      txn_type: normalizeTxnType(row.Type),
+      payment_method: normalizePaymentMethod(row['Account Type']),
+      country_iso2: 'IN',
+      created_at: createdAt,
+      description,
+      wishlist_item_id: wishlistItemId,
+    };
+  }
+
   private mapRawTransactions(
     rawRows: RawTransactionRow[],
     ensureEnvelope?: (rawCategory: string) => Envelope
   ): Transaction[] {
     return rawRows
-      .map((row, idx) => {
-        const amountNum = parseAmountNumber(row['Amount (INR)']);
-        const rawCategory = String(row.Category || 'UNCATEGORIZED').trim() || 'UNCATEGORIZED';
-        const envId = ensureEnvelope
-          ? ensureEnvelope(rawCategory).id
-          : `env-${slugifyCategory(rawCategory)}`;
-        const merchantRaw = String(row['Merchant / Sender'] || '').trim();
-        const description = merchantRaw && merchantRaw.toUpperCase() !== 'N/A' ? merchantRaw : undefined;
-        const createdAt = normalizeDateIso(row['Date & Time']);
-        const rowId = row._row ? `sheet-row-${row._row}` : `sheet-row-${idx + 2}`;
-
-        const txn: Transaction = {
-          id: rowId,
-          user_id: SINGLE_USER_UUID,
-          envelope_id: envId,
-          amount_e5: amountToE5(Math.abs(amountNum)),
-          txn_type: normalizeTxnType(row.Type),
-          payment_method: normalizePaymentMethod(row['Account Type']),
-          country_iso2: 'IN',
-          created_at: createdAt,
-          description,
-        };
-        return txn;
-      })
+      .map((row, idx) => this.mapRawTransaction(row, idx, ensureEnvelope))
       .filter((t) => t.amount_e5 > 0);
   }
 
-  // --- BOOTSTRAP SNAPSHOT (CATEGORIES + LATEST 40 TXNS + SUMMARY STATS) ---
+  private mapRawSubscription(row: RawSubscriptionRow, idx: number): Subscription {
+    const cycleRaw = String(row['Billing Cycle'] || 'monthly').trim().toLowerCase();
+    const validCycles: SubscriptionCycle[] = ['weekly', 'monthly', 'quarterly', 'yearly'];
+    const billing_cycle: SubscriptionCycle = validCycles.includes(cycleRaw as SubscriptionCycle)
+      ? (cycleRaw as SubscriptionCycle)
+      : 'monthly';
 
-  private async fetchSheetSnapshot(forceRefresh: boolean = false): Promise<SheetSnapshot> {
+    const statusRaw = String(row.Status || 'active').trim().toLowerCase();
+    const validStatuses: SubscriptionStatus[] = ['active', 'paused', 'cancelled'];
+    const status: SubscriptionStatus = validStatuses.includes(statusRaw as SubscriptionStatus)
+      ? (statusRaw as SubscriptionStatus)
+      : 'active';
+
+    const autoRenewRaw = row['Auto Renew'];
+    const auto_renew =
+      typeof autoRenewRaw === 'boolean'
+        ? autoRenewRaw
+        : String(autoRenewRaw || 'TRUE').toUpperCase() !== 'FALSE';
+
+    const rawCat = String(row.Category || '').trim();
+    const envelope_id = rawCat ? `env-${slugifyCategory(rawCat)}` : null;
+
+    return {
+      id: String(row.ID || `sub-${idx + 1}`).trim(),
+      user_uuid: SINGLE_USER_UUID,
+      envelope_id,
+      name: String(row.Name || 'Untitled Subscription').trim(),
+      amount_e5: amountToE5(Math.abs(parseAmountNumber(row['Amount (INR)']))),
+      billing_cycle,
+      next_billing_date: normalizeDateYmd(row['Next Billing Date']),
+      payment_method: normalizePaymentMethod(row['Account Type']),
+      status,
+      auto_renew,
+      merchant_pattern: row['Merchant Pattern'] ? String(row['Merchant Pattern']).trim() : undefined,
+      notes: row.Notes ? String(row.Notes).trim() : '',
+      created_at: row['Created At'] ? normalizeDateIso(row['Created At']) : undefined,
+      updated_at: row['Updated At'] ? normalizeDateIso(row['Updated At']) : undefined,
+    };
+  }
+
+  private mapRawWishlistItem(row: RawWishlistRow, idx: number): WishlistItem {
+    const nowIso = new Date().toISOString();
+    return {
+      id: String(row.ID || `wish-${idx + 1}`).trim(),
+      user_uuid: SINGLE_USER_UUID,
+      title: String(row.Title || 'Untitled Goal').trim(),
+      target_amount_e5: amountToE5(Math.max(0, parseAmountNumber(row['Target Amount (INR)']))),
+      saved_amount_e5: amountToE5(Math.max(0, parseAmountNumber(row['Saved Amount (INR)']))),
+      priority: Math.min(5, Math.max(1, Number(row.Priority) || 3)),
+      urgency: Math.min(5, Math.max(1, Number(row.Urgency) || 3)),
+      item_type: String(row.Type || 'want').trim().toLowerCase(),
+      status: String(row.Status || 'active').trim().toLowerCase(),
+      target_date: row['Target Date'] ? String(row['Target Date']).trim() : undefined,
+      notes: row.Notes ? String(row.Notes).trim() : undefined,
+      created_at: row['Created At'] ? normalizeDateIso(row['Created At']) : nowIso,
+      updated_at: row['Updated At'] ? normalizeDateIso(row['Updated At']) : nowIso,
+    };
+  }
+
+  // --- BOOTSTRAP SNAPSHOT ---
+
+  public async fetchSheetSnapshot(forceRefresh: boolean = false): Promise<SheetSnapshot> {
     const shouldBust = forceRefresh || this.forceNextRefresh;
     const now = Date.now();
 
@@ -456,8 +696,24 @@ export class PenneApiClient {
     const nowIso = new Date().toISOString();
     const rawCategories = Array.isArray(payload.categories) ? payload.categories : [];
     const rawTransactions = Array.isArray(payload.transactions) ? payload.transactions : [];
+    const rawSubscriptions = Array.isArray(payload.subscriptions) ? payload.subscriptions : [];
+    const rawWishlist = Array.isArray(payload.wishlist) ? payload.wishlist : [];
 
-    // 1. Build Envelope Groups
+    // 1. Settings (sync Sheet values into localStorage for reactive components)
+    const settings: SheetSettings = {
+      CARD_LIMIT_INR: Number(payload.settings?.CARD_LIMIT_INR) || Number(localStorage.getItem('penne_limit_bank_card') || 25000),
+      BANK_LIMIT_INR: Number(payload.settings?.BANK_LIMIT_INR) || Number(localStorage.getItem('penne_limit_bank_account') || 10000),
+      MONTHLY_BUDGET_INR: Number(payload.settings?.MONTHLY_BUDGET_INR) || 100000,
+      SALARY_DAY: Number(payload.settings?.SALARY_DAY) || 25,
+    };
+    try {
+      localStorage.setItem('penne_limit_bank_card', String(settings.CARD_LIMIT_INR));
+      localStorage.setItem('penne_limit_bank_account', String(settings.BANK_LIMIT_INR));
+    } catch {
+      // ignore
+    }
+
+    // 2. Envelope Groups
     const groupMap = new Map<string, EnvelopeGroup>();
     const sysGroup: EnvelopeGroup = {
       id: 'group-sys',
@@ -467,7 +723,7 @@ export class PenneApiClient {
       created_at: nowIso,
     };
     const defaultGroup: EnvelopeGroup = {
-      id: 'group-sheet-categories',
+      id: 'group-spending_categories',
       user_uuid: SINGLE_USER_UUID,
       name: 'Spending Categories',
       is_system: false,
@@ -476,7 +732,7 @@ export class PenneApiClient {
     groupMap.set(sysGroup.id, sysGroup);
     groupMap.set(defaultGroup.id, defaultGroup);
 
-    // 2. Build Envelopes from Categories tab
+    // 3. Envelopes from Categories tab
     const envelopeBySlug = new Map<string, Envelope>();
 
     const ensureEnvelope = (rawName: string, row?: RawCategoryRow): Envelope => {
@@ -502,10 +758,14 @@ export class PenneApiClient {
         groupId = customGroupId;
       }
 
-      const limitRaw = row?.['Monthly Limit'] ?? row?.Budget;
+      const limitRaw = row?.['Monthly Limit (INR)'] ?? row?.['Monthly Limit'] ?? row?.Budget;
       const targetAmountE5 = limitRaw !== undefined && limitRaw !== ''
         ? amountToE5(Math.max(0, parseAmountNumber(limitRaw)))
         : 0;
+
+      const cadence = row?.Cadence && String(row.Cadence).trim()
+        ? String(row.Cadence).trim().toLowerCase()
+        : 'monthly';
 
       const env: Envelope = {
         id: `env-${slug}`,
@@ -513,7 +773,7 @@ export class PenneApiClient {
         envelope_group_id: groupId,
         name: isSystem ? 'Uncategorized' : formatCategoryName(rawName),
         target_amount_e5: targetAmountE5,
-        cadence: 'monthly',
+        cadence,
         country_iso2: 'IN',
         is_system: isSystem,
         created_at: nowIso,
@@ -529,10 +789,10 @@ export class PenneApiClient {
       ensureEnvelope(catName, catRow);
     }
 
-    // 3. Map latest N transactions (already newest-first from Apps Script)
+    // 4. Transactions
     const transactions = this.mapRawTransactions(rawTransactions, ensureEnvelope);
 
-    // 4. Build Active Categories using server-computed current-month spend (exact across full month)
+    // 5. Active Categories with exact current-month spend
     const spentBySlug = new Map<string, number>();
     if (payload.summaryStats?.spentByCategory) {
       for (const [rawCat, amt] of Object.entries(payload.summaryStats.spentByCategory)) {
@@ -553,8 +813,13 @@ export class PenneApiClient {
         currency: env.country_iso2 || 'IN',
         cadence: env.cadence || 'monthly',
         envelope_id: env.id,
+        allocation_id: `alloc-${env.id}`,
       };
     });
+
+    // 6. Subscriptions & Wishlist
+    const subscriptions = rawSubscriptions.map((r, i) => this.mapRawSubscription(r, i));
+    const wishlistItems = rawWishlist.map((r, i) => this.mapRawWishlistItem(r, i));
 
     return {
       spreadsheetName: payload.spreadsheetName || 'Bank Transactions Tracker',
@@ -565,6 +830,9 @@ export class PenneApiClient {
       transactions,
       activeCategories,
       summaryStats: payload.summaryStats || null,
+      settings,
+      subscriptions,
+      wishlistItems,
       nextCursor: payload.nextCursor ?? null,
       hasMore: Boolean(payload.hasMore),
       totalCount: payload.totalCount ?? transactions.length,
@@ -575,6 +843,22 @@ export class PenneApiClient {
 
   async getUser(): Promise<User> {
     return SINGLE_USER;
+  }
+
+  async getSettings(): Promise<SheetSettings> {
+    const snap = await this.fetchSheetSnapshot();
+    return snap.settings;
+  }
+
+  async updateSettings(partial: Partial<SheetSettings>): Promise<SheetSettings> {
+    const updated = await this.postAppsScript<SheetSettings>('update_settings', partial, true);
+    if (updated?.CARD_LIMIT_INR !== undefined) {
+      localStorage.setItem('penne_limit_bank_card', String(updated.CARD_LIMIT_INR));
+    }
+    if (updated?.BANK_LIMIT_INR !== undefined) {
+      localStorage.setItem('penne_limit_bank_account', String(updated.BANK_LIMIT_INR));
+    }
+    return updated;
   }
 
   async getEnvelopeGroups(): Promise<EnvelopeGroup[]> {
@@ -592,9 +876,6 @@ export class PenneApiClient {
     return snap.transactions;
   }
 
-  /**
-   * Cursor-based pagination for older transactions on the Ledger page.
-   */
   async getTransactionsPage(
     limit: number = DEFAULT_PAGE_SIZE,
     cursor?: number | null
@@ -687,9 +968,9 @@ export class PenneApiClient {
   }
 
   async getDashboardSummary(): Promise<DashboardSummary> {
-    const cardLimit = Number(localStorage.getItem('penne_limit_bank_card') || 25000);
-    const bankLimit = Number(localStorage.getItem('penne_limit_bank_account') || 10000);
     const snap = await this.fetchSheetSnapshot();
+    const cardLimit = snap.settings.CARD_LIMIT_INR || Number(localStorage.getItem('penne_limit_bank_card') || 25000);
+    const bankLimit = snap.settings.BANK_LIMIT_INR || Number(localStorage.getItem('penne_limit_bank_account') || 10000);
 
     if (snap.summaryStats) {
       return this.buildBufferedSummaryFromStats(snap.summaryStats, cardLimit, bankLimit);
@@ -721,115 +1002,244 @@ export class PenneApiClient {
     }
 
     const { computeMonthlyInsights } = await import('../utils/insightsCalculator');
-    const subSummary = await subscriptionsApi.getSubscriptions();
     return computeMonthlyInsights(
       monthTxns,
       snap.envelopes,
       snap.groups,
-      subSummary.subscriptions,
+      snap.subscriptions,
       year,
       month
     );
   }
 
-  // --- READ-ONLY GUARDED WRITE STUBS ---
+  // --- WRITE METHODS (GOOGLE SHEETS VIA APPS SCRIPT POST) ---
 
-  async signup(): Promise<{ token: string; user: User }> {
-    return { token: 'sheets-single-user', user: SINGLE_USER };
+  private resolveGroupName(groupId?: string): string {
+    if (!groupId) return 'Spending Categories';
+    const groups = this.snapshotCache?.groups || [];
+    const found = groups.find((g) => g.id === groupId);
+    if (found) return found.name;
+    return formatCategoryName(groupId.replace(/^group-/, ''));
   }
 
-  async login(): Promise<{ token: string; user: User }> {
-    return { token: 'sheets-single-user', user: SINGLE_USER };
+  async createEnvelopeGroup(name: string): Promise<EnvelopeGroup> {
+    const clean = name.trim();
+    return {
+      id: `group-${slugifyCategory(clean)}`,
+      user_uuid: SINGLE_USER_UUID,
+      name: clean,
+      is_system: false,
+      created_at: new Date().toISOString(),
+    };
   }
 
-  async loginWithToken(): Promise<User> {
-    return SINGLE_USER;
+  async updateEnvelopeGroup(id: string, name: string): Promise<EnvelopeGroup> {
+    const oldName = this.resolveGroupName(id);
+    await this.postAppsScript('rename_group', { old_name: oldName, new_name: name.trim() });
+    return {
+      id: `group-${slugifyCategory(name)}`,
+      user_uuid: SINGLE_USER_UUID,
+      name: name.trim(),
+      is_system: false,
+      created_at: new Date().toISOString(),
+    };
   }
 
-  async createEnvelopeGroup(_name: string): Promise<EnvelopeGroup> {
-    throw new Error(READ_ONLY_ERROR);
-  }
-
-  async updateEnvelopeGroup(_id: string, _name: string): Promise<EnvelopeGroup> {
-    throw new Error(READ_ONLY_ERROR);
-  }
-
-  async deleteEnvelopeGroup(_id: string): Promise<void> {
-    throw new Error(READ_ONLY_ERROR);
+  async deleteEnvelopeGroup(id: string): Promise<void> {
+    const groupName = this.resolveGroupName(id);
+    await this.postAppsScript('delete_group', { name: groupName });
   }
 
   async createEnvelope(
-    _envelopeGroupId: string,
-    _targetAmountE5: number,
-    _cadence?: string,
-    _name?: string
+    envelopeGroupId: string,
+    targetAmountE5: number,
+    cadence: string = 'monthly',
+    name?: string
   ): Promise<Envelope> {
-    throw new Error(READ_ONLY_ERROR);
-  }
+    const cleanName = (name || 'Custom Category').trim();
+    const groupName = this.resolveGroupName(envelopeGroupId);
+    const limitInr = Math.round(e5ToAmount(targetAmountE5));
 
-  async updateEnvelope(
-    _id: string,
-    _name: string,
-    _targetAmountE5: number,
-    _cadence?: string,
-    _envelopeGroupId?: string
-  ): Promise<Envelope> {
-    throw new Error(READ_ONLY_ERROR);
-  }
+    await this.postAppsScript('create_category', {
+      category: cleanName,
+      group: groupName,
+      monthly_limit_inr: limitInr,
+      cadence,
+    });
 
-  async deleteEnvelope(_id: string): Promise<void> {
-    throw new Error(READ_ONLY_ERROR);
+    const slug = slugifyCategory(cleanName);
+    return {
+      id: `env-${slug}`,
+      user_uuid: SINGLE_USER_UUID,
+      envelope_group_id: `group-${slugifyCategory(groupName)}`,
+      name: formatCategoryName(cleanName),
+      target_amount_e5: amountToE5(limitInr),
+      cadence,
+      country_iso2: 'IN',
+      is_system: false,
+      created_at: new Date().toISOString(),
+    };
   }
 
   async createCategory(
-    _envelopeGroupId: string,
-    _categoryName: string,
-    _targetAmountE5: number,
-    _cadence?: string
+    envelopeGroupId: string,
+    categoryName: string,
+    targetAmountE5: number,
+    cadence: string = 'monthly'
   ): Promise<{ envelope: Envelope; allocation: Allocation }> {
-    throw new Error(READ_ONLY_ERROR);
+    const envelope = await this.createEnvelope(envelopeGroupId, targetAmountE5, cadence, categoryName);
+    const allocation: Allocation = {
+      id: `alloc-${envelope.id}`,
+      envelope_id: envelope.id,
+      allocated_amount_e5: envelope.target_amount_e5,
+      created_at: envelope.created_at,
+    };
+    return { envelope, allocation };
+  }
+
+  async updateEnvelope(
+    id: string,
+    name: string,
+    targetAmountE5: number,
+    cadence: string = 'monthly',
+    envelopeGroupId?: string
+  ): Promise<Envelope> {
+    const originalCategory = envelopeIdToCategoryCode(id);
+    const groupName = envelopeGroupId ? this.resolveGroupName(envelopeGroupId) : undefined;
+    const limitInr = Math.round(e5ToAmount(targetAmountE5));
+
+    await this.postAppsScript('update_category', {
+      original_category: originalCategory,
+      category: name.trim(),
+      group: groupName,
+      monthly_limit_inr: limitInr,
+      cadence,
+    });
+
+    const slug = slugifyCategory(name);
+    return {
+      id: `env-${slug}`,
+      user_uuid: SINGLE_USER_UUID,
+      envelope_group_id: groupName ? `group-${slugifyCategory(groupName)}` : 'group-spending_categories',
+      name: formatCategoryName(name),
+      target_amount_e5: amountToE5(limitInr),
+      cadence,
+      country_iso2: 'IN',
+      is_system: slug === 'uncategorized',
+      created_at: new Date().toISOString(),
+    };
+  }
+
+  async deleteEnvelope(id: string): Promise<void> {
+    await this.postAppsScript('delete_category', {
+      category: envelopeIdToCategoryCode(id),
+    });
   }
 
   async createTransaction(
-    _amountE5: number,
-    _txnType: string,
-    _paymentMethod: string,
-    _envelopeId?: string | null,
-    _createdAt?: string
+    amountE5: number,
+    txnType: string,
+    paymentMethod: string,
+    envelopeId?: string | null,
+    createdAt?: string,
+    description?: string
   ): Promise<Transaction> {
-    throw new Error(READ_ONLY_ERROR);
+    const amountInr = Math.round(e5ToAmount(amountE5) * 100) / 100;
+    const category = envelopeIdToCategoryCode(envelopeId);
+    const created = await this.postAppsScript<RawTransactionRow>('create_txn', {
+      amount_inr: amountInr,
+      txn_type: txnType.toUpperCase(),
+      payment_method: paymentMethod.toUpperCase(),
+      category,
+      created_at: createdAt || new Date().toISOString(),
+      description: description || 'N/A',
+    });
+
+    return this.mapRawTransaction(created || {
+      'Amount (INR)': amountInr,
+      Type: txnType.toUpperCase(),
+      'Account Type': paymentMethod.toUpperCase(),
+      Category: category,
+      'Date & Time': createdAt || new Date().toISOString(),
+      'Merchant / Sender': description || 'N/A',
+    }, 0);
   }
 
   async updateTransaction(
-    _id: string,
-    _amountE5: number,
-    _txnType: string,
-    _paymentMethod: string,
-    _envelopeId?: string | null,
-    _existingCreatedAt?: string,
-    _description?: string,
-    _wishlistItemId?: string | null
+    id: string,
+    amountE5: number,
+    txnType: string,
+    paymentMethod: string,
+    envelopeId?: string | null,
+    existingCreatedAt?: string,
+    description?: string,
+    wishlistItemId?: string | null
   ): Promise<Transaction> {
-    throw new Error(READ_ONLY_ERROR);
+    const amountInr = Math.round(e5ToAmount(amountE5) * 100) / 100;
+    const category = envelopeIdToCategoryCode(envelopeId);
+    const updated = await this.postAppsScript<RawTransactionRow>('update_txn', {
+      id,
+      amount_inr: amountInr,
+      txn_type: txnType.toUpperCase(),
+      payment_method: paymentMethod.toUpperCase(),
+      category,
+      created_at: existingCreatedAt,
+      description,
+      wishlist_item_id: wishlistItemId,
+    });
+
+    return this.mapRawTransaction(updated || {
+      ID: id,
+      'Amount (INR)': amountInr,
+      Type: txnType.toUpperCase(),
+      'Account Type': paymentMethod.toUpperCase(),
+      Category: category,
+      'Date & Time': existingCreatedAt || new Date().toISOString(),
+      'Merchant / Sender': description || 'N/A',
+      'Wishlist Item ID': wishlistItemId || '',
+    }, 0);
   }
 
-  async deleteTransaction(_id: string): Promise<void> {
-    throw new Error(READ_ONLY_ERROR);
+  async deleteTransaction(id: string): Promise<void> {
+    await this.postAppsScript('delete_txn', { id });
   }
 
-  async createAllocation(_envelopeId: string, _allocatedAmountE5: number): Promise<Allocation> {
-    throw new Error(READ_ONLY_ERROR);
+  async createAllocation(envelopeId: string, allocatedAmountE5: number): Promise<Allocation> {
+    const limitInr = Math.round(e5ToAmount(allocatedAmountE5));
+    await this.postAppsScript('update_category', {
+      original_category: envelopeIdToCategoryCode(envelopeId),
+      monthly_limit_inr: limitInr,
+    }, true);
+    return {
+      id: `alloc-${envelopeId}`,
+      envelope_id: envelopeId,
+      allocated_amount_e5: amountToE5(limitInr),
+      created_at: new Date().toISOString(),
+    };
   }
 
-  async updateAllocation(_allocation: Allocation): Promise<Allocation> {
-    throw new Error(READ_ONLY_ERROR);
+  async updateAllocation(allocation: Allocation): Promise<Allocation> {
+    return this.createAllocation(allocation.envelope_id, allocation.allocated_amount_e5);
+  }
+
+  async signup(): Promise<{ token: string; user: User }> {
+    return { token: this.getAccessKey() || '', user: SINGLE_USER };
+  }
+
+  async login(): Promise<{ token: string; user: User }> {
+    return { token: this.getAccessKey() || '', user: SINGLE_USER };
+  }
+
+  async loginWithToken(token: string): Promise<User> {
+    await this.unlockWithKey(token);
+    return SINGLE_USER;
   }
 }
 
 export const api = new PenneApiClient();
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Wishlist API Types & Empty Read-Only Stub (until Wishlist tab is added to Sheet)
+// Wishlist API Types & Google Sheets Implementation
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface WishlistItem {
@@ -899,47 +1309,157 @@ export interface UpdateWishlistItemPayload extends Partial<CreateWishlistItemPay
   status?: string;
 }
 
-function emptyWishlistSummary(): WishlistForecastSummary {
+function buildWishlistForecast(
+  items: WishlistItem[],
+  monthlyBudgetE5: number,
+  cycleExpensesE5: number
+): WishlistForecastSummary {
+  const projectedSurplusE5 = Math.max(0, monthlyBudgetE5 - cycleExpensesE5);
+  const savingsRate = monthlyBudgetE5 > 0 ? Math.round((projectedSurplusE5 / monthlyBudgetE5) * 100) : 0;
+
+  const activeItems = items.filter((i) => i.status !== 'fulfilled' && i.target_amount_e5 - i.saved_amount_e5 > 0);
+  const totalWeight = activeItems.reduce((acc, i) => acc + i.priority * i.urgency, 0) || 1;
+
+  const itemForecasts: ItemForecast[] = items.map((item) => {
+    const remaining = Math.max(0, item.target_amount_e5 - item.saved_amount_e5);
+    const weight = item.priority * item.urgency;
+    const share = remaining > 0 ? weight / totalWeight : 0;
+    const monthlyContribution = Math.round(projectedSurplusE5 * share);
+    const months = monthlyContribution > 0 ? remaining / monthlyContribution : 0;
+    const progress = item.target_amount_e5 > 0 ? (item.saved_amount_e5 / item.target_amount_e5) * 100 : 0;
+
+    return {
+      item_id: item.id,
+      item_title: item.title,
+      target_amount_e5: item.target_amount_e5,
+      saved_amount_e5: item.saved_amount_e5,
+      remaining_amount_e5: remaining,
+      priority: item.priority,
+      urgency: item.urgency,
+      weight,
+      monthly_contribution_e5: monthlyContribution,
+      estimated_months: Math.round(months * 10) / 10,
+      progress_percentage: Math.min(100, Math.round(progress)),
+    };
+  });
+
   const now = new Date();
   return {
     cycle_start_date: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
     cycle_end_date: new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString(),
-    monthly_budget_e5: 0,
-    cycle_expenses_e5: 0,
-    projected_surplus_e5: 0,
-    savings_rate_percent: 0,
-    items: [],
+    monthly_budget_e5: monthlyBudgetE5,
+    cycle_expenses_e5: cycleExpensesE5,
+    projected_surplus_e5: projectedSurplusE5,
+    savings_rate_percent: savingsRate,
+    items: itemForecasts,
   };
 }
 
 export const wishlistApi = {
   async getWishlists(): Promise<WishlistForecastSummary> {
-    return emptyWishlistSummary();
+    const snap = await api.fetchSheetSnapshot();
+    const monthlyBudgetE5 = amountToE5(snap.settings.MONTHLY_BUDGET_INR || 100000);
+    const cycleExpensesE5 = amountToE5((snap.summaryStats?.cardSpent || 0) + (snap.summaryStats?.bankSpent || 0));
+    return buildWishlistForecast(snap.wishlistItems, monthlyBudgetE5, cycleExpensesE5);
   },
+
   async getForecast(): Promise<WishlistForecastSummary> {
-    return emptyWishlistSummary();
+    return this.getWishlists();
   },
-  async createItem(_payload: CreateWishlistItemPayload): Promise<WishlistItem> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async createItem(payload: CreateWishlistItemPayload): Promise<WishlistItem> {
+    const created = await api.postAppsScript<RawWishlistRow>('create_wishlist', {
+      title: payload.title,
+      target_amount_inr: Math.round(e5ToAmount(payload.target_amount_e5)),
+      priority: payload.priority,
+      urgency: payload.urgency,
+      item_type: payload.item_type,
+      notes: payload.notes || '',
+      target_date: payload.target_date || '',
+    });
+    const nowIso = new Date().toISOString();
+    return {
+      id: String(created?.ID || `wish-${Date.now()}`),
+      user_uuid: SINGLE_USER_UUID,
+      title: payload.title,
+      target_amount_e5: payload.target_amount_e5,
+      saved_amount_e5: 0,
+      priority: payload.priority,
+      urgency: payload.urgency,
+      item_type: payload.item_type,
+      status: 'active',
+      notes: payload.notes,
+      target_date: payload.target_date,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
   },
-  async updateItem(_payload: UpdateWishlistItemPayload): Promise<{ message: string }> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async updateItem(payload: UpdateWishlistItemPayload): Promise<{ message: string }> {
+    await api.postAppsScript('update_wishlist', {
+      id: payload.id,
+      title: payload.title,
+      target_amount_inr:
+        payload.target_amount_e5 !== undefined ? Math.round(e5ToAmount(payload.target_amount_e5)) : undefined,
+      priority: payload.priority,
+      urgency: payload.urgency,
+      item_type: payload.item_type,
+      status: payload.status,
+      notes: payload.notes,
+      target_date: payload.target_date,
+    });
+    return { message: 'Wishlist item updated' };
   },
-  async deleteItem(_itemId: string): Promise<{ message: string }> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async deleteItem(itemId: string): Promise<{ message: string }> {
+    await api.postAppsScript('delete_wishlist', { id: itemId });
+    return { message: 'Wishlist item deleted' };
   },
+
   async distributeSurplus(): Promise<{ message: string; allocations: ItemAllocationSimulation[] }> {
-    throw new Error(READ_ONLY_ERROR);
+    const res = await api.postAppsScript<{ allocations: any[] }>('distribute_surplus', {});
+    const allocations: ItemAllocationSimulation[] = (res?.allocations || []).map((a) => ({
+      item_id: a.item_id,
+      item_title: a.item_title,
+      allocated_e5: amountToE5(a.allocated_inr || 0),
+      previous_saved_e5: amountToE5(a.previous_saved_inr || 0),
+      new_saved_e5: amountToE5(a.new_saved_inr || 0),
+      target_amount_e5: amountToE5(a.target_amount_inr || 0),
+      is_fulfilled: Boolean(a.is_fulfilled),
+      weight: Number(a.weight) || 1,
+    }));
+    return { message: 'Surplus distributed across wishlist goals', allocations };
   },
+
   async allocateMoney(
-    _itemId: string,
-    _amountE5?: number,
-    _paymentMethod?: string
+    itemId: string,
+    amountE5?: number,
+    paymentMethod: string = 'bank_account'
   ): Promise<{ message: string; allocation: ItemAllocationSimulation }> {
-    throw new Error(READ_ONLY_ERROR);
+    const res = await api.postAppsScript<any>('allocate_wishlist', {
+      item_id: itemId,
+      amount_inr: amountE5 ? Math.round(e5ToAmount(amountE5)) : undefined,
+      payment_method: paymentMethod.toUpperCase(),
+    });
+    const allocation: ItemAllocationSimulation = {
+      item_id: res?.item_id || itemId,
+      item_title: res?.item_title || '',
+      allocated_e5: amountToE5(res?.allocated_inr || 0),
+      previous_saved_e5: amountToE5(res?.previous_saved_inr || 0),
+      new_saved_e5: amountToE5(res?.new_saved_inr || 0),
+      target_amount_e5: amountToE5(res?.target_amount_inr || 0),
+      is_fulfilled: Boolean(res?.is_fulfilled),
+      weight: Number(res?.weight) || 1,
+    };
+    return { message: 'Funds allocated to wishlist item', allocation };
   },
-  async updateBudgetSettings(_monthlyBudgetE5: number, _salaryDay: number): Promise<{ message: string }> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async updateBudgetSettings(monthlyBudgetE5: number, salaryDay: number): Promise<{ message: string }> {
+    await api.updateSettings({
+      MONTHLY_BUDGET_INR: Math.round(e5ToAmount(monthlyBudgetE5)),
+      SALARY_DAY: salaryDay,
+    });
+    return { message: 'Budget settings saved to Google Sheets' };
   },
 };
 
@@ -980,29 +1500,119 @@ export const URGENCY_LABELS: Record<number, string> = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Subscriptions API (Empty until Subscriptions tab is added to Sheet)
+// Subscriptions API (Google Sheets Implementation)
 // ─────────────────────────────────────────────────────────────────────────────
+
+function calculateSubscriptionSummary(subs: Subscription[]): SubscriptionSummary {
+  let totalMonthlyCommitmentE5 = 0;
+  let activeCount = 0;
+  let pausedCount = 0;
+  let nextUpcoming: Subscription | null = null;
+  const nowStr = new Date().toISOString().split('T')[0];
+
+  for (const s of subs) {
+    if (s.status === 'active') {
+      activeCount++;
+      let monthly = s.amount_e5;
+      if (s.billing_cycle === 'yearly') monthly = Math.round(s.amount_e5 / 12);
+      else if (s.billing_cycle === 'quarterly') monthly = Math.round(s.amount_e5 / 3);
+      else if (s.billing_cycle === 'weekly') monthly = Math.round((s.amount_e5 * 52) / 12);
+      totalMonthlyCommitmentE5 += monthly;
+
+      if (!nextUpcoming) {
+        nextUpcoming = s;
+      } else if (s.next_billing_date >= nowStr && s.next_billing_date < nextUpcoming.next_billing_date) {
+        nextUpcoming = s;
+      }
+    } else if (s.status === 'paused') {
+      pausedCount++;
+    }
+  }
+
+  return {
+    total_monthly_commitment_e5: totalMonthlyCommitmentE5,
+    active_count: activeCount,
+    paused_count: pausedCount,
+    next_upcoming: nextUpcoming,
+    subscriptions: subs,
+  };
+}
 
 export const subscriptionsApi = {
   async getSubscriptions(): Promise<SubscriptionSummary> {
+    const snap = await api.fetchSheetSnapshot();
+    return calculateSubscriptionSummary(snap.subscriptions);
+  },
+
+  async createSubscription(sub: Partial<Subscription>): Promise<Subscription> {
+    const created = await api.postAppsScript<RawSubscriptionRow>('create_subscription', {
+      name: sub.name || 'Untitled Subscription',
+      amount_inr: Math.round(e5ToAmount(sub.amount_e5 || 0) * 100) / 100,
+      billing_cycle: sub.billing_cycle || 'monthly',
+      next_billing_date: sub.next_billing_date || new Date().toISOString().split('T')[0],
+      payment_method: String(sub.payment_method || 'bank_card').toUpperCase(),
+      category: envelopeIdToCategoryCode(sub.envelope_id),
+      status: sub.status || 'active',
+      auto_renew: sub.auto_renew !== false,
+      merchant_pattern: sub.merchant_pattern || '',
+      notes: sub.notes || '',
+    });
+
     return {
-      total_monthly_commitment_e5: 0,
-      active_count: 0,
-      paused_count: 0,
-      next_upcoming: null,
-      subscriptions: [],
+      id: String(created?.ID || `sub-${Date.now()}`),
+      user_uuid: SINGLE_USER_UUID,
+      name: sub.name || 'Untitled Subscription',
+      amount_e5: sub.amount_e5 || 0,
+      billing_cycle: sub.billing_cycle || 'monthly',
+      next_billing_date: sub.next_billing_date || new Date().toISOString().split('T')[0],
+      payment_method: sub.payment_method || 'bank_card',
+      envelope_id: sub.envelope_id || null,
+      status: sub.status || 'active',
+      auto_renew: sub.auto_renew !== false,
+      notes: sub.notes || '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
     };
   },
-  async createSubscription(_sub: Partial<Subscription>): Promise<Subscription> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async updateSubscription(sub: Partial<Subscription> & { id: string }): Promise<Subscription> {
+    await api.postAppsScript('update_subscription', {
+      id: sub.id,
+      name: sub.name,
+      amount_inr: sub.amount_e5 !== undefined ? Math.round(e5ToAmount(sub.amount_e5) * 100) / 100 : undefined,
+      billing_cycle: sub.billing_cycle,
+      next_billing_date: sub.next_billing_date,
+      payment_method: sub.payment_method ? String(sub.payment_method).toUpperCase() : undefined,
+      category: sub.envelope_id !== undefined ? envelopeIdToCategoryCode(sub.envelope_id) : undefined,
+      status: sub.status,
+      auto_renew: sub.auto_renew,
+      merchant_pattern: sub.merchant_pattern,
+      notes: sub.notes,
+    });
+
+    return {
+      id: sub.id,
+      user_uuid: SINGLE_USER_UUID,
+      name: sub.name || '',
+      amount_e5: sub.amount_e5 || 0,
+      billing_cycle: sub.billing_cycle || 'monthly',
+      next_billing_date: sub.next_billing_date || new Date().toISOString().split('T')[0],
+      payment_method: sub.payment_method || 'bank_card',
+      envelope_id: sub.envelope_id || null,
+      status: sub.status || 'active',
+      auto_renew: sub.auto_renew !== false,
+      notes: sub.notes || '',
+      updated_at: new Date().toISOString(),
+    };
   },
-  async updateSubscription(_sub: Partial<Subscription> & { id: string }): Promise<Subscription> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async deleteSubscription(id: string): Promise<{ message: string }> {
+    await api.postAppsScript('delete_subscription', { id });
+    return { message: 'Subscription deleted' };
   },
-  async deleteSubscription(_id: string): Promise<{ message: string }> {
-    throw new Error(READ_ONLY_ERROR);
-  },
-  async renewSubscription(_id: string): Promise<{ message: string; transaction?: any }> {
-    throw new Error(READ_ONLY_ERROR);
+
+  async renewSubscription(id: string): Promise<{ message: string; transaction?: any }> {
+    const res = await api.postAppsScript<any>('renew_subscription', { id });
+    return { message: 'Subscription renewed & logged to Transactions', transaction: res?.transaction };
   },
 };

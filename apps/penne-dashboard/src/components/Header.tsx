@@ -103,7 +103,7 @@ export const Header: React.FC<HeaderProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               className="h-9 px-3 rounded-full text-[11px] font-mono font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 border cursor-pointer hover:scale-105 active:scale-95 shrink-0 bg-[#FBD8B3] text-[#1A1835] border-[#FBD8B3] shadow-[0_0_14px_rgba(251,216,179,0.35)]"
-              title="Open Google Sheets Tracker (Read-Only Dashboard)"
+              title="Open Google Sheets Tracker (2-Way Sync)"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[#1A1835]"></span>
               <span>Sheet</span>

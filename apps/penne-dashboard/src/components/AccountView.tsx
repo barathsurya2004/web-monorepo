@@ -1,5 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { User, Transaction, DashboardSummary, e5ToAmount } from '@packages/types';
+import { api } from '../services/api';
+import { queryClient } from '../services/queryClient';
+import { QUERY_KEYS } from '../hooks/useDashboardData';
 import {
   FileSpreadsheet,
   ExternalLink,
@@ -58,12 +61,28 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   const [cardLimitStr, setCardLimitStr] = useState<string>(() => String(cardLimit));
   const [bankLimitStr, setBankLimitStr] = useState<string>(() => String(bankLimit));
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const persistLimitsToSheet = (nextCard: number, nextBank: number) => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      api
+        .updateSettings({ CARD_LIMIT_INR: nextCard, BANK_LIMIT_INR: nextBank })
+        .then(() => {
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboardSummary });
+        })
+        .catch(() => {
+          // keep localStorage fallback if offline
+        });
+    }, 600);
+  };
 
   const handleCardLimitChange = (val: number) => {
     const clamped = Math.min(50000, Math.max(0, val));
     setCardLimit(clamped);
     setCardLimitStr(String(clamped));
     localStorage.setItem('penne_limit_bank_card', String(clamped));
+    persistLimitsToSheet(clamped, bankLimit);
   };
 
   const handleBankLimitChange = (val: number) => {
@@ -71,6 +90,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setBankLimit(clamped);
     setBankLimitStr(String(clamped));
     localStorage.setItem('penne_limit_bank_account', String(clamped));
+    persistLimitsToSheet(cardLimit, clamped);
   };
 
   const handleCardInputBlur = () => {
@@ -79,6 +99,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setCardLimit(clamped);
     setCardLimitStr(String(clamped));
     localStorage.setItem('penne_limit_bank_card', String(clamped));
+    persistLimitsToSheet(clamped, bankLimit);
   };
 
   const handleBankInputBlur = () => {
@@ -87,6 +108,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     setBankLimit(clamped);
     setBankLimitStr(String(clamped));
     localStorage.setItem('penne_limit_bank_account', String(clamped));
+    persistLimitsToSheet(cardLimit, clamped);
   };
 
   const userName = user?.name || 'Barath';
@@ -212,7 +234,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               Source: {spreadsheetName}
             </p>
             <span className="inline-flex items-center mt-2 px-2.5 py-0.5 rounded-full bg-[#FBD8B3]/15 text-[#FBD8B3] text-[9px] font-mono font-bold border border-[#FBD8B3]/30 tracking-wider">
-              SINGLE USER • READ-ONLY
+              SINGLE USER • 2-WAY SHEETS SYNC
             </span>
           </div>
         </div>
@@ -479,7 +501,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
               {spreadsheetName}
             </p>
             <p className="text-[10px] font-mono text-slate-400 truncate">
-              Read-only via Apps Script • Edit entries in Google Sheets
+              2-way sync via Apps Script • Cached & cursor paginated
             </p>
           </div>
           {sheetUrl && (
