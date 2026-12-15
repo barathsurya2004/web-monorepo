@@ -26,5 +26,5 @@ export const localStoragePersister = createSyncStoragePersister({
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister: localStoragePersister,
   maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
-  buster: 'v2.0.0-sheets',
+  buster: 'v3.2.0-dedupe',
 };

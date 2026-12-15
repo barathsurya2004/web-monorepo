@@ -22,6 +22,7 @@ const APPS_SCRIPT_URL = (import.meta.env?.VITE_APPS_SCRIPT_URL || '').trim();
 const GOOGLE_SHEET_ID = (import.meta.env?.VITE_GOOGLE_SHEET_ID || '1i0Irv3-uAM9Hxu9G0aQvL6vcBJJRJbG_7qKukBcWhM4').trim();
 const SINGLE_USER_NAME = (import.meta.env?.VITE_USER_NAME || 'Barath').trim();
 const ACCESS_KEY_STORAGE_KEY = 'penne_sheets_access_key';
+const PAGINATION_STORAGE_KEY = 'penne_sheets_pagination';
 
 export const SINGLE_USER_UUID = 'penne-single-user';
 export const GOOGLE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${GOOGLE_SHEET_ID}/edit`;
@@ -42,11 +43,13 @@ interface RawTransactionRow {
   Type?: string;
   'Account Type'?: string;
   Category?: string;
+  'Category ID'?: string;
   'Merchant / Sender'?: string;
   'Wishlist Item ID'?: string;
 }
 
 interface RawCategoryRow {
+  ID?: string;
   Category?: string;
   Description?: string;
   Group?: string;
@@ -64,6 +67,7 @@ interface RawSubscriptionRow {
   'Next Billing Date'?: string;
   'Account Type'?: string;
   Category?: string;
+  'Category ID'?: string;
   Status?: string;
   'Auto Renew'?: boolean | string;
   'Merchant Pattern'?: string;
@@ -101,6 +105,7 @@ interface SummaryStats {
   cardSpent: number;
   bankSpent: number;
   spentByCategory: Record<string, number>;
+  spentByCategoryId?: Record<string, number>;
 }
 
 interface BootstrapResponse {
@@ -190,6 +195,10 @@ function toCategoryCode(raw: string): string {
 function formatCategoryName(raw: string): string {
   const clean = raw.trim();
   if (!clean) return 'Uncategorized';
+  // If already mixed-case (user renamed it in the UI, e.g. "Dining Out"), preserve casing
+  if (clean !== clean.toUpperCase() && !clean.includes('_')) {
+    return clean;
+  }
   return clean
     .toLowerCase()
     .split(/[_\s]+/)
@@ -239,7 +248,7 @@ function normalizeDateYmd(raw?: string): string {
 
 function envelopeIdToCategoryCode(envelopeId?: string | null): string {
   if (!envelopeId) return 'UNCATEGORIZED';
-  return toCategoryCode(envelopeId.replace(/^env-/, ''));
+  return toCategoryCode(envelopeId.replace(/^(env-|cat-)/, ''));
 }
 
 export class PenneApiClient {
@@ -288,11 +297,35 @@ export class PenneApiClient {
   }
 
   public getPaginationState(): { nextCursor: number | null; hasMore: boolean; totalCount: number } {
-    return {
-      nextCursor: this.snapshotCache?.nextCursor ?? null,
-      hasMore: this.snapshotCache?.hasMore ?? false,
-      totalCount: this.snapshotCache?.totalCount ?? 0,
-    };
+    if (this.snapshotCache) {
+      return {
+        nextCursor: this.snapshotCache.nextCursor,
+        hasMore: this.snapshotCache.hasMore,
+        totalCount: this.snapshotCache.totalCount,
+      };
+    }
+    try {
+      const raw = localStorage.getItem(PAGINATION_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          nextCursor: typeof parsed.nextCursor === 'number' ? parsed.nextCursor : null,
+          hasMore: Boolean(parsed.hasMore),
+          totalCount: Number(parsed.totalCount) || 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { nextCursor: null, hasMore: false, totalCount: 0 };
+  }
+
+  private savePaginationState(nextCursor: number | null, hasMore: boolean, totalCount: number) {
+    try {
+      localStorage.setItem(PAGINATION_STORAGE_KEY, JSON.stringify({ nextCursor, hasMore, totalCount }));
+    } catch {
+      // ignore
+    }
   }
 
   public getAccessKey(): string | null {
@@ -332,6 +365,7 @@ export class PenneApiClient {
     this.clearEnvelopeCache();
     try {
       localStorage.removeItem(ACCESS_KEY_STORAGE_KEY);
+      localStorage.removeItem(PAGINATION_STORAGE_KEY);
       localStorage.removeItem('PENNE_QUERY_CACHE_V1');
     } catch {
       // ignore
@@ -340,6 +374,17 @@ export class PenneApiClient {
 
   public getToken(): string | null {
     return this.getAccessKey();
+  }
+
+  public getSystemEnvelopeId(): string {
+    const sys = this.snapshotCache?.envelopes.find((e) => e.is_system);
+    return sys?.id || 'cat-sys-uncategorized';
+  }
+
+  public resolveEnvelopeName(envelopeId?: string | null): string {
+    if (!envelopeId) return 'UNCATEGORIZED';
+    const found = this.snapshotCache?.envelopes.find((e) => e.id === envelopeId);
+    return found?.name || 'UNCATEGORIZED';
   }
 
   public getUserUUID(): string {
@@ -561,13 +606,15 @@ export class PenneApiClient {
   private mapRawTransaction(
     row: RawTransactionRow,
     idx: number,
-    ensureEnvelope?: (rawCategory: string) => Envelope
+    resolveEnvelopeId?: (rawCategoryId?: string, rawCategoryName?: string) => string,
+    transferCategoryId?: string | null
   ): Transaction {
     const amountNum = parseAmountNumber(row['Amount (INR)']);
+    const rawCatId = row['Category ID'] ? String(row['Category ID']).trim() : '';
     const rawCategory = String(row.Category || 'UNCATEGORIZED').trim() || 'UNCATEGORIZED';
-    const envId = ensureEnvelope
-      ? ensureEnvelope(rawCategory).id
-      : `env-${slugifyCategory(rawCategory)}`;
+    const envId = resolveEnvelopeId
+      ? resolveEnvelopeId(rawCatId, rawCategory)
+      : rawCatId || `cat-${slugifyCategory(rawCategory)}`;
     const merchantRaw = String(row['Merchant / Sender'] || '').trim();
     const description = merchantRaw && merchantRaw.toUpperCase() !== 'N/A' ? merchantRaw : undefined;
     const createdAt = normalizeDateIso(row['Date & Time']);
@@ -577,12 +624,17 @@ export class PenneApiClient {
       ? String(row['Wishlist Item ID']).trim()
       : undefined;
 
+    const isTransferCategory =
+      rawCategory.toUpperCase() === 'TRANSFER' ||
+      Boolean(transferCategoryId && envId === transferCategoryId);
+    const txnType = isTransferCategory ? 'transfer' : normalizeTxnType(row.Type);
+
     return {
       id: rowId,
       user_id: SINGLE_USER_UUID,
       envelope_id: envId,
       amount_e5: amountToE5(Math.abs(amountNum)),
-      txn_type: normalizeTxnType(row.Type),
+      txn_type: txnType,
       payment_method: normalizePaymentMethod(row['Account Type']),
       country_iso2: 'IN',
       created_at: createdAt,
@@ -593,14 +645,19 @@ export class PenneApiClient {
 
   private mapRawTransactions(
     rawRows: RawTransactionRow[],
-    ensureEnvelope?: (rawCategory: string) => Envelope
+    resolveEnvelopeId?: (rawCategoryId?: string, rawCategoryName?: string) => string,
+    transferCategoryId?: string | null
   ): Transaction[] {
     return rawRows
-      .map((row, idx) => this.mapRawTransaction(row, idx, ensureEnvelope))
+      .map((row, idx) => this.mapRawTransaction(row, idx, resolveEnvelopeId, transferCategoryId))
       .filter((t) => t.amount_e5 > 0);
   }
 
-  private mapRawSubscription(row: RawSubscriptionRow, idx: number): Subscription {
+  private mapRawSubscription(
+    row: RawSubscriptionRow,
+    idx: number,
+    resolveEnvelopeId?: (rawCategoryId?: string, rawCategoryName?: string) => string
+  ): Subscription {
     const cycleRaw = String(row['Billing Cycle'] || 'monthly').trim().toLowerCase();
     const validCycles: SubscriptionCycle[] = ['weekly', 'monthly', 'quarterly', 'yearly'];
     const billing_cycle: SubscriptionCycle = validCycles.includes(cycleRaw as SubscriptionCycle)
@@ -619,8 +676,11 @@ export class PenneApiClient {
         ? autoRenewRaw
         : String(autoRenewRaw || 'TRUE').toUpperCase() !== 'FALSE';
 
+    const rawCatId = row['Category ID'] ? String(row['Category ID']).trim() : '';
     const rawCat = String(row.Category || '').trim();
-    const envelope_id = rawCat ? `env-${slugifyCategory(rawCat)}` : null;
+    const envelope_id = resolveEnvelopeId
+      ? (rawCatId || rawCat ? resolveEnvelopeId(rawCatId, rawCat) : null)
+      : rawCatId || (rawCat ? `cat-${slugifyCategory(rawCat)}` : null);
 
     return {
       id: String(row.ID || `sub-${idx + 1}`).trim(),
@@ -732,15 +792,26 @@ export class PenneApiClient {
     groupMap.set(sysGroup.id, sysGroup);
     groupMap.set(defaultGroup.id, defaultGroup);
 
-    // 3. Envelopes from Categories tab
-    const envelopeBySlug = new Map<string, Envelope>();
+    // 3. Envelopes from Categories tab (keyed by immutable Category ID)
+    const envelopeById = new Map<string, Envelope>();
+    const idBySlug = new Map<string, string>();
 
-    const ensureEnvelope = (rawName: string, row?: RawCategoryRow): Envelope => {
+    const registerEnvelope = (rawName: string, row?: RawCategoryRow): Envelope => {
       const slug = slugifyCategory(rawName);
-      const existing = envelopeBySlug.get(slug);
+      const explicitId = row?.ID && String(row.ID).trim() ? String(row.ID).trim() : '';
+      const stableId = explicitId || idBySlug.get(slug) || `cat-${slug}`;
+
+      const existing = envelopeById.get(stableId);
       if (existing) return existing;
 
-      const isSystem = slug === 'uncategorized' || slug === 'default';
+      // Uncategorized, Income, and Transfer are non-budget system classifications
+      const isSystem =
+        stableId === 'cat-sys-uncategorized' ||
+        stableId === 'cat-uncategorized' ||
+        slug === 'uncategorized' ||
+        slug === 'default' ||
+        slug === 'income' ||
+        slug === 'transfer';
       let groupId = isSystem ? sysGroup.id : defaultGroup.id;
 
       if (!isSystem && row?.Group && String(row.Group).trim()) {
@@ -768,58 +839,85 @@ export class PenneApiClient {
         : 'monthly';
 
       const env: Envelope = {
-        id: `env-${slug}`,
+        id: stableId,
         user_uuid: SINGLE_USER_UUID,
         envelope_group_id: groupId,
-        name: isSystem ? 'Uncategorized' : formatCategoryName(rawName),
+        name: formatCategoryName(rawName),
         target_amount_e5: targetAmountE5,
         cadence,
         country_iso2: 'IN',
         is_system: isSystem,
         created_at: nowIso,
       };
-      envelopeBySlug.set(slug, env);
+      envelopeById.set(stableId, env);
+      idBySlug.set(slug, stableId);
       return env;
     };
 
-    ensureEnvelope('UNCATEGORIZED');
+    // Seed from Categories tab first so immutable IDs win
     for (const catRow of rawCategories) {
       const catName = String(catRow.Category || '').trim();
       if (!catName) continue;
-      ensureEnvelope(catName, catRow);
+      registerEnvelope(catName, catRow);
     }
+    const existingSystemEnv = Array.from(envelopeById.values()).find((e) => e.is_system);
+    const systemEnvId = existingSystemEnv
+      ? existingSystemEnv.id
+      : registerEnvelope('UNCATEGORIZED', { ID: 'cat-sys-uncategorized', Category: 'UNCATEGORIZED' }).id;
 
-    // 4. Transactions
-    const transactions = this.mapRawTransactions(rawTransactions, ensureEnvelope);
+    const resolveEnvelopeId = (rawCatId?: string, rawCatName?: string): string => {
+      if (rawCatId && envelopeById.has(rawCatId)) return rawCatId;
+      if (rawCatId) {
+        if (rawCatName) {
+          const byName = idBySlug.get(slugifyCategory(rawCatName));
+          if (byName) return byName;
+        }
+        return systemEnvId;
+      }
+      const name = rawCatName || 'UNCATEGORIZED';
+      const existingId = idBySlug.get(slugifyCategory(name));
+      if (existingId) return existingId;
+      return registerEnvelope(name).id;
+    };
 
-    // 5. Active Categories with exact current-month spend
-    const spentBySlug = new Map<string, number>();
-    if (payload.summaryStats?.spentByCategory) {
+    // 4. Transactions (normalize TRANSFER category rows to txn_type='transfer')
+    const transferCategoryId = idBySlug.get('transfer') || null;
+    const transactions = this.mapRawTransactions(rawTransactions, resolveEnvelopeId, transferCategoryId);
+
+    // 5. Active Categories with exact current-month spend (keyed by immutable Category ID)
+    const spentByEnvId = new Map<string, number>();
+    if (payload.summaryStats?.spentByCategoryId && Object.keys(payload.summaryStats.spentByCategoryId).length > 0) {
+      for (const [catId, amt] of Object.entries(payload.summaryStats.spentByCategoryId)) {
+        const resolvedId = resolveEnvelopeId(catId, undefined);
+        spentByEnvId.set(resolvedId, (spentByEnvId.get(resolvedId) || 0) + amountToE5(Math.abs(Number(amt) || 0)));
+      }
+    } else if (payload.summaryStats?.spentByCategory) {
       for (const [rawCat, amt] of Object.entries(payload.summaryStats.spentByCategory)) {
-        const slug = slugifyCategory(rawCat);
-        ensureEnvelope(rawCat);
-        spentBySlug.set(slug, (spentBySlug.get(slug) || 0) + amountToE5(Math.abs(Number(amt) || 0)));
+        const resolvedId = resolveEnvelopeId(undefined, rawCat);
+        spentByEnvId.set(resolvedId, (spentByEnvId.get(resolvedId) || 0) + amountToE5(Math.abs(Number(amt) || 0)));
       }
     }
 
-    const envelopes = Array.from(envelopeBySlug.values());
-    const activeCategories: ActiveCategory[] = envelopes.map((env) => {
-      const slug = env.id.replace(/^env-/, '');
-      return {
-        name: env.name || 'Uncategorized',
-        allocated_amount_e5: env.target_amount_e5,
-        spent_amount_e5: spentBySlug.get(slug) || 0,
-        is_system: env.is_system,
-        currency: env.country_iso2 || 'IN',
-        cadence: env.cadence || 'monthly',
-        envelope_id: env.id,
-        allocation_id: `alloc-${env.id}`,
-      };
-    });
+    const envelopes = Array.from(envelopeById.values());
+    const activeCategories: ActiveCategory[] = envelopes.map((env) => ({
+      name: env.name || 'Uncategorized',
+      allocated_amount_e5: env.target_amount_e5,
+      spent_amount_e5: spentByEnvId.get(env.id) || 0,
+      is_system: env.is_system,
+      currency: env.country_iso2 || 'IN',
+      cadence: env.cadence || 'monthly',
+      envelope_id: env.id,
+      allocation_id: `alloc-${env.id}`,
+    }));
 
     // 6. Subscriptions & Wishlist
-    const subscriptions = rawSubscriptions.map((r, i) => this.mapRawSubscription(r, i));
+    const subscriptions = rawSubscriptions.map((r, i) => this.mapRawSubscription(r, i, resolveEnvelopeId));
     const wishlistItems = rawWishlist.map((r, i) => this.mapRawWishlistItem(r, i));
+
+    const nextCursor = payload.nextCursor ?? null;
+    const hasMore = Boolean(payload.hasMore);
+    const totalCount = payload.totalCount ?? transactions.length;
+    this.savePaginationState(nextCursor, hasMore, totalCount);
 
     return {
       spreadsheetName: payload.spreadsheetName || 'Bank Transactions Tracker',
@@ -833,9 +931,9 @@ export class PenneApiClient {
       settings,
       subscriptions,
       wishlistItems,
-      nextCursor: payload.nextCursor ?? null,
-      hasMore: Boolean(payload.hasMore),
-      totalCount: payload.totalCount ?? transactions.length,
+      nextCursor,
+      hasMore,
+      totalCount,
     };
   }
 
@@ -886,7 +984,8 @@ export class PenneApiClient {
       cursor: cursor ?? undefined,
     });
 
-    const transactions = this.mapRawTransactions(payload.transactions || []);
+    const transferEnv = this.snapshotCache?.envelopes.find((e) => e.name?.toLowerCase() === 'transfer');
+    const transactions = this.mapRawTransactions(payload.transactions || [], undefined, transferEnv?.id || null);
     const nextCursor = payload.nextCursor ?? null;
     const hasMore = Boolean(payload.hasMore);
     const totalCount = payload.totalCount ?? transactions.length;
@@ -896,6 +995,7 @@ export class PenneApiClient {
       this.snapshotCache.hasMore = hasMore;
       this.snapshotCache.totalCount = totalCount;
     }
+    this.savePaginationState(nextCursor, hasMore, totalCount);
 
     return { transactions, nextCursor, hasMore, totalCount };
   }
@@ -997,7 +1097,8 @@ export class PenneApiClient {
         year,
         month,
       });
-      monthTxns = this.mapRawTransactions(payload.transactions || []);
+      const transferEnv = snap.envelopes.find((e) => e.name?.toLowerCase() === 'transfer');
+      monthTxns = this.mapRawTransactions(payload.transactions || [], undefined, transferEnv?.id || null);
       this.monthCache.set(key, { fetchedAt: Date.now(), transactions: monthTxns });
     }
 
@@ -1015,10 +1116,13 @@ export class PenneApiClient {
   // --- WRITE METHODS (GOOGLE SHEETS VIA APPS SCRIPT POST) ---
 
   private resolveGroupName(groupId?: string): string {
-    if (!groupId) return 'Spending Categories';
+    if (!groupId || groupId === 'group-spending_categories' || groupId === 'group-sys') return '';
     const groups = this.snapshotCache?.groups || [];
     const found = groups.find((g) => g.id === groupId);
-    if (found) return found.name;
+    if (found) {
+      if (['spending categories', 'unallocated budget'].includes(found.name.toLowerCase())) return '';
+      return found.name;
+    }
     return formatCategoryName(groupId.replace(/^group-/, ''));
   }
 
@@ -1060,16 +1164,17 @@ export class PenneApiClient {
     const groupName = this.resolveGroupName(envelopeGroupId);
     const limitInr = Math.round(e5ToAmount(targetAmountE5));
 
-    await this.postAppsScript('create_category', {
+    const created = await this.postAppsScript<RawCategoryRow>('create_category', {
+      name: cleanName,
       category: cleanName,
       group: groupName,
       monthly_limit_inr: limitInr,
       cadence,
     });
 
-    const slug = slugifyCategory(cleanName);
+    const stableId = created?.ID ? String(created.ID).trim() : `cat-${slugifyCategory(cleanName)}`;
     return {
-      id: `env-${slug}`,
+      id: stableId,
       user_uuid: SINGLE_USER_UUID,
       envelope_group_id: `group-${slugifyCategory(groupName)}`,
       name: formatCategoryName(cleanName),
@@ -1104,35 +1209,37 @@ export class PenneApiClient {
     cadence: string = 'monthly',
     envelopeGroupId?: string
   ): Promise<Envelope> {
-    const originalCategory = envelopeIdToCategoryCode(id);
     const groupName = envelopeGroupId ? this.resolveGroupName(envelopeGroupId) : undefined;
     const limitInr = Math.round(e5ToAmount(targetAmountE5));
 
-    await this.postAppsScript('update_category', {
-      original_category: originalCategory,
+    const updated = await this.postAppsScript<RawCategoryRow>('update_category', {
+      id,
+      original_category: envelopeIdToCategoryCode(id),
+      name: name.trim(),
       category: name.trim(),
       group: groupName,
       monthly_limit_inr: limitInr,
       cadence,
     });
 
-    const slug = slugifyCategory(name);
+    const stableId = updated?.ID ? String(updated.ID).trim() : id;
     return {
-      id: `env-${slug}`,
+      id: stableId,
       user_uuid: SINGLE_USER_UUID,
       envelope_group_id: groupName ? `group-${slugifyCategory(groupName)}` : 'group-spending_categories',
       name: formatCategoryName(name),
       target_amount_e5: amountToE5(limitInr),
       cadence,
       country_iso2: 'IN',
-      is_system: slug === 'uncategorized',
+      is_system: stableId === this.getSystemEnvelopeId(),
       created_at: new Date().toISOString(),
     };
   }
 
   async deleteEnvelope(id: string): Promise<void> {
     await this.postAppsScript('delete_category', {
-      category: envelopeIdToCategoryCode(id),
+      id,
+      category: this.resolveEnvelopeName(id),
     });
   }
 
@@ -1145,11 +1252,13 @@ export class PenneApiClient {
     description?: string
   ): Promise<Transaction> {
     const amountInr = Math.round(e5ToAmount(amountE5) * 100) / 100;
-    const category = envelopeIdToCategoryCode(envelopeId);
+    const categoryId = envelopeId || this.getSystemEnvelopeId();
+    const category = this.resolveEnvelopeName(categoryId);
     const created = await this.postAppsScript<RawTransactionRow>('create_txn', {
       amount_inr: amountInr,
       txn_type: txnType.toUpperCase(),
       payment_method: paymentMethod.toUpperCase(),
+      category_id: categoryId,
       category,
       created_at: createdAt || new Date().toISOString(),
       description: description || 'N/A',
@@ -1159,6 +1268,7 @@ export class PenneApiClient {
       'Amount (INR)': amountInr,
       Type: txnType.toUpperCase(),
       'Account Type': paymentMethod.toUpperCase(),
+      'Category ID': categoryId,
       Category: category,
       'Date & Time': createdAt || new Date().toISOString(),
       'Merchant / Sender': description || 'N/A',
@@ -1176,12 +1286,14 @@ export class PenneApiClient {
     wishlistItemId?: string | null
   ): Promise<Transaction> {
     const amountInr = Math.round(e5ToAmount(amountE5) * 100) / 100;
-    const category = envelopeIdToCategoryCode(envelopeId);
+    const categoryId = envelopeId || this.getSystemEnvelopeId();
+    const category = this.resolveEnvelopeName(categoryId);
     const updated = await this.postAppsScript<RawTransactionRow>('update_txn', {
       id,
       amount_inr: amountInr,
       txn_type: txnType.toUpperCase(),
       payment_method: paymentMethod.toUpperCase(),
+      category_id: categoryId,
       category,
       created_at: existingCreatedAt,
       description,
@@ -1193,6 +1305,7 @@ export class PenneApiClient {
       'Amount (INR)': amountInr,
       Type: txnType.toUpperCase(),
       'Account Type': paymentMethod.toUpperCase(),
+      'Category ID': categoryId,
       Category: category,
       'Date & Time': existingCreatedAt || new Date().toISOString(),
       'Merchant / Sender': description || 'N/A',
@@ -1207,6 +1320,7 @@ export class PenneApiClient {
   async createAllocation(envelopeId: string, allocatedAmountE5: number): Promise<Allocation> {
     const limitInr = Math.round(e5ToAmount(allocatedAmountE5));
     await this.postAppsScript('update_category', {
+      id: envelopeId,
       original_category: envelopeIdToCategoryCode(envelopeId),
       monthly_limit_inr: limitInr,
     }, true);
@@ -1551,7 +1665,8 @@ export const subscriptionsApi = {
       billing_cycle: sub.billing_cycle || 'monthly',
       next_billing_date: sub.next_billing_date || new Date().toISOString().split('T')[0],
       payment_method: String(sub.payment_method || 'bank_card').toUpperCase(),
-      category: envelopeIdToCategoryCode(sub.envelope_id),
+      category_id: sub.envelope_id || api.getSystemEnvelopeId(),
+      category: api.resolveEnvelopeName(sub.envelope_id),
       status: sub.status || 'active',
       auto_renew: sub.auto_renew !== false,
       merchant_pattern: sub.merchant_pattern || '',
@@ -1583,7 +1698,8 @@ export const subscriptionsApi = {
       billing_cycle: sub.billing_cycle,
       next_billing_date: sub.next_billing_date,
       payment_method: sub.payment_method ? String(sub.payment_method).toUpperCase() : undefined,
-      category: sub.envelope_id !== undefined ? envelopeIdToCategoryCode(sub.envelope_id) : undefined,
+      category_id: sub.envelope_id !== undefined ? sub.envelope_id || api.getSystemEnvelopeId() : undefined,
+      category: sub.envelope_id !== undefined ? api.resolveEnvelopeName(sub.envelope_id) : undefined,
       status: sub.status,
       auto_renew: sub.auto_renew,
       merchant_pattern: sub.merchant_pattern,

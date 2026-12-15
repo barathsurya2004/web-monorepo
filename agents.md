@@ -18,12 +18,13 @@
 
 ---
 
-## Google Sheet Schema (Created via `setupSheetSchema()` in `Code.gs`)
-1. **`Transactions`**: `Date & Time | Amount (INR) | Type | Account Type | Category | Merchant / Sender | ID | Wishlist Item ID`
-   - Columns A–F stay compatible with automated bank imports (`ID` optional; fallback `_row`).
-2. **`Categories`**: `Category | Description | Group | Monthly Limit (INR) | Cadence`
+## Google Sheet Schema (Created & Backfilled via `setupSheetSchema()` in `Code.gs` v4)
+1. **`Transactions`**: `Date & Time | Amount (INR) | Type | Account Type | Category | Merchant / Sender | ID | Wishlist Item ID | Category ID`
+   - Columns A–F stay compatible with automated bank imports; `Category ID` is the immutable foreign key linking to `Categories.ID` (auto-backfilled by `setupSheetSchema()`, with name fallback for newly imported rows).
+2. **`Categories`**: `Category | Description | Group | Monthly Limit (INR) | Cadence | ID`
+   - `ID` (e.g. `cat-food`, `cat-...`) is immutable so renaming `Category` instantly updates the display name everywhere without touching `Transactions`.
 3. **`Settings`**: `Key | Value` (`CARD_LIMIT_INR`, `BANK_LIMIT_INR`, `MONTHLY_BUDGET_INR`, `SALARY_DAY`)
-4. **`Subscriptions`**: `ID | Name | Amount (INR) | Billing Cycle | Next Billing Date | Account Type | Category | Status | Auto Renew | Merchant Pattern | Notes | Created At | Updated At`
+4. **`Subscriptions`**: `ID | Name | Amount (INR) | Billing Cycle | Next Billing Date | Account Type | Category | Status | Auto Renew | Merchant Pattern | Notes | Created At | Updated At | Category ID`
 5. **`Wishlist`**: `ID | Title | Target Amount (INR) | Saved Amount (INR) | Priority | Urgency | Type | Status | Target Date | Notes | Created At | Updated At`
 
 ---

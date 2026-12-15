@@ -123,7 +123,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
   isLoadingCategories,
   isLoadingEnvelopes
 }) => {
-  const [filterTab, setFilterTab] = useState<'all' | 'healthy' | 'warning' | 'over' | 'untracked'>('all');
+  const [filterTab, setFilterTab] = useState<'all' | 'healthy' | 'warning' | 'over'>('all');
   const [expandedEnvId, setExpandedEnvId] = useState<string | null>(null);
 
   // Sub-view Toggle
@@ -389,13 +389,13 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
 
   const filteredEnvelopes = useMemo(() => {
     const list = unifiedEnvelopes.filter((e) => {
-      if (filterTab === 'untracked') return e.is_system;
+      const lowerName = (e.name || '').trim().toLowerCase();
+      // Income and Transfer are non-budget classifications and never belong in Budgets
+      if (lowerName === 'income' || lowerName === 'transfer' || lowerName === 'uncategorized') return false;
+      if (e.is_system) return false;
       if (filterTab === 'all') {
-        const hasCustom = unifiedEnvelopes.some((item) => !item.is_system);
-        if (hasCustom && e.is_system) return false;
         return true;
       }
-      if (e.is_system) return false;
       const stats = envStats.get(e.id) || { spent_e5: 0, count: 0 };
       const spent = e5ToAmount(stats.spent_e5);
       const target = e5ToAmount(e.allocated_amount_e5 || e.target_amount_e5);
@@ -563,8 +563,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
           { id: 'all', label: 'All Active' },
           { id: 'healthy', label: 'Healthy (<80%)' },
           { id: 'warning', label: 'Warning (80%+)' },
-          { id: 'over', label: 'Over Budget' },
-          { id: 'untracked', label: 'General Pool' }
+          { id: 'over', label: 'Over Budget' }
         ].map((tab) => (
           <button
             key={tab.id}

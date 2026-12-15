@@ -64,24 +64,26 @@ export const NewTxnModal: React.FC<NewTxnModalProps> = ({
     if (g && g.id) groupMap.set(g.id, g.name);
   });
 
-  const envelopeOptions = (envelopes || []).map((env) => {
-    const gName = groupMap.get(env.envelope_group_id);
-    const envName = env.name || (env.is_system ? 'Unallocated Budget' : `Envelope #${env.id.slice(-4)}`);
-    const label = env.is_system
-      ? 'Unallocated General Surplus'
-      : gName
-      ? `${gName} › ${envName}`
-      : envName;
-    return {
-      value: env.id,
-      label
-    };
-  });
+  const envelopeOptions = (envelopes || [])
+    .filter((env) => env && env.name?.toLowerCase() !== 'uncategorized')
+    .map((env) => {
+      const gName = groupMap.get(env.envelope_group_id);
+      const isGenericGroup =
+        !gName ||
+        gName.toLowerCase() === 'spending categories' ||
+        gName.toLowerCase() === 'unallocated budget';
+      const envName = env.name || `Category #${env.id.slice(-4)}`;
+      const label = env.is_system || isGenericGroup ? envName : `${gName} › ${envName}`;
+      return {
+        value: env.id,
+        label
+      };
+    });
 
   if (envelopeOptions.length === 0) {
     envelopeOptions.push({
       value: systemEnvId,
-      label: 'Unallocated General Surplus'
+      label: 'Other'
     });
   }
 
@@ -206,7 +208,7 @@ interface EditTxnModalProps {
   transaction: Transaction | null;
   envelopes: Envelope[];
   groups?: EnvelopeGroup[];
-  onSubmit: (txnId: string, amountE5: number, txnType: string, paymentMethod: string, envelopeId?: string | null) => Promise<void>;
+  onSubmit: (txnId: string, amountE5: number, txnType: string, paymentMethod: string, envelopeId?: string | null, description?: string) => Promise<void>;
   onDelete?: (txnId: string) => Promise<void>;
 }
 
@@ -226,6 +228,7 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
   const [txnType, setTxnType] = useState<string>('debit');
   const [paymentMethod, setPaymentMethod] = useState<string>('bank_card');
   const [envelopeId, setEnvelopeId] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
@@ -236,6 +239,7 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
       setTxnType(transaction.txn_type || 'debit');
       setPaymentMethod(transaction.payment_method || 'bank_card');
       setEnvelopeId(transaction.envelope_id || systemEnvId);
+      setDescription(transaction.description || '');
     }
     if (!isOpen) {
       setIsDeleteConfirmOpen(false);
@@ -258,7 +262,8 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
         amountToE5(parsed),
         txnType,
         paymentMethod,
-        targetEnvId
+        targetEnvId,
+        description.trim()
       );
       onClose();
     } finally {
@@ -283,24 +288,26 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
     if (g && g.id) groupMap.set(g.id, g.name);
   });
 
-  const envelopeOptions = (envelopes || []).map((env) => {
-    const gName = groupMap.get(env.envelope_group_id);
-    const envName = env.name || (env.is_system ? 'Unallocated Budget' : `Envelope #${env.id.slice(-4)}`);
-    const label = env.is_system
-      ? 'Unallocated General Surplus'
-      : gName
-      ? `${gName} › ${envName}`
-      : envName;
-    return {
-      value: env.id,
-      label
-    };
-  });
+  const envelopeOptions = (envelopes || [])
+    .filter((env) => env && env.name?.toLowerCase() !== 'uncategorized')
+    .map((env) => {
+      const gName = groupMap.get(env.envelope_group_id);
+      const isGenericGroup =
+        !gName ||
+        gName.toLowerCase() === 'spending categories' ||
+        gName.toLowerCase() === 'unallocated budget';
+      const envName = env.name || `Category #${env.id.slice(-4)}`;
+      const label = env.is_system || isGenericGroup ? envName : `${gName} › ${envName}`;
+      return {
+        value: env.id,
+        label
+      };
+    });
 
   if (envelopeOptions.length === 0) {
     envelopeOptions.push({
       value: systemEnvId,
-      label: 'Unallocated General Surplus'
+      label: 'Other'
     });
   }
 
@@ -344,6 +351,20 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
                 className="w-full pl-9 pr-4 py-3 bg-[#232044] border border-white/10 rounded-2xl text-2xl font-mono font-black text-white focus:outline-none focus:border-[#FBD8B3]"
               />
             </div>
+          </div>
+
+          {/* Merchant / Sender */}
+          <div>
+            <label className="text-[11px] font-bold font-mono tracking-wider text-slate-300 uppercase block mb-1">
+              Merchant / Sender
+            </label>
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="No merchant recorded"
+              className="w-full px-3.5 py-2.5 bg-[#232044] border border-white/10 rounded-xl text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-[#FBD8B3]"
+            />
           </div>
 
           {/* Envelope Selector */}

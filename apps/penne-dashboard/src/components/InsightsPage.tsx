@@ -543,7 +543,11 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                               {cat.envelope_name}
                             </span>
                             <span className="text-[10px] text-slate-400 block truncate">
-                              {cat.group_name} • {cat.transaction_count} txn{cat.transaction_count === 1 ? '' : 's'}
+                              {cat.group_name &&
+                              !['general', 'spending categories', 'unallocated budget'].includes(cat.group_name.toLowerCase())
+                                ? `${cat.group_name} • `
+                                : ''}
+                              {cat.transaction_count} txn{cat.transaction_count === 1 ? '' : 's'}
                             </span>
                           </div>
                         </div>

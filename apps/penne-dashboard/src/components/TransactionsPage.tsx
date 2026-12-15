@@ -387,12 +387,16 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   const isWishlist = !!(tx.wishlist_item_id || (tx.description && tx.description.toLowerCase().startsWith('wishlist')));
                   const assignedEnv = tx.envelope_id ? envelopeMap.get(tx.envelope_id) : null;
                   const { timeStr } = formatTransactionDateTime(tx.created_at || tx.CreatedAt);
-                  const envDisplayName = assignedEnv?.name?.toLowerCase() === 'default' ? 'Default' : assignedEnv?.name;
-                  let heading = tx.description || envDisplayName || (isCredit
-                    ? 'Direct Inflow'
+                  const rawEnvName = assignedEnv?.name;
+                  const envDisplayName =
+                    !rawEnvName || rawEnvName.toLowerCase() === 'default' || rawEnvName.toLowerCase() === 'uncategorized'
+                      ? undefined
+                      : rawEnvName;
+                  let heading = envDisplayName || (isCredit
+                    ? 'Income'
                     : isTransfer
-                    ? 'Account Transfer'
-                    : 'Default');
+                    ? 'Transfer'
+                    : 'Other');
 
                   if (isWishlist) {
                     let targetTitle = '';

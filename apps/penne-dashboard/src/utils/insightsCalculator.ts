@@ -279,33 +279,47 @@ export function computeMonthlyInsights(
   // Daily average discretionary burn
   const dailyAverageE5 = daysElapsed > 0 ? Math.round(discretionaryExpenseE5 / daysElapsed) : 0;
 
-  // Category splits sorted by spend descending
-  const categorySplits: CategorySpendSplit[] = [];
+  // Category splits sorted by spend descending (merge duplicate display names like Uncategorized + Other)
+  const mergedSplitsMap = new Map<string, CategorySpendSplit>();
   categorySpendMap.forEach((item, envId) => {
-    let envName = 'Unassigned Surplus';
-    let groupName = 'General';
+    let envName = 'Other';
+    let groupName = '';
 
     if (envId !== 'unassigned') {
       const env = envelopeMap.get(envId);
       if (env) {
-        envName = env.name || (env.is_system ? 'Unallocated Budget' : 'Custom Category');
+        const rawName = env.name || '';
+        envName =
+          !rawName || rawName.toLowerCase() === 'uncategorized' || rawName.toLowerCase() === 'unallocated budget'
+            ? 'Other'
+            : rawName;
         const gName = groupMap.get(env.envelope_group_id);
-        if (gName) groupName = gName;
+        if (gName && !['spending categories', 'unallocated budget', 'general'].includes(gName.toLowerCase())) {
+          groupName = gName;
+        }
       }
     }
 
-    const pct = totalExpenseE5 > 0 ? Math.round((item.spentE5 / totalExpenseE5) * 1000) / 10 : 0;
-
-    categorySplits.push({
-      envelope_id: envId,
-      envelope_name: envName,
-      group_name: groupName,
-      spent_e5: item.spentE5,
-      percentage: pct,
-      transaction_count: item.count,
-    });
+    const mergeKey = envName.toLowerCase();
+    const existing = mergedSplitsMap.get(mergeKey);
+    if (existing) {
+      existing.spent_e5 += item.spentE5;
+      existing.transaction_count += item.count;
+      existing.percentage = totalExpenseE5 > 0 ? Math.round((existing.spent_e5 / totalExpenseE5) * 1000) / 10 : 0;
+    } else {
+      const pct = totalExpenseE5 > 0 ? Math.round((item.spentE5 / totalExpenseE5) * 1000) / 10 : 0;
+      mergedSplitsMap.set(mergeKey, {
+        envelope_id: envId,
+        envelope_name: envName,
+        group_name: groupName,
+        spent_e5: item.spentE5,
+        percentage: pct,
+        transaction_count: item.count,
+      });
+    }
   });
 
+  const categorySplits: CategorySpendSplit[] = Array.from(mergedSplitsMap.values());
   categorySplits.sort((a, b) => b.spent_e5 - a.spent_e5);
 
   // Payment method splits

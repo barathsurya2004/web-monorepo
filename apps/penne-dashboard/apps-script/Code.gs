@@ -1,9 +1,10 @@
 /**
- * Penne Dashboard — Google Apps Script v3 (Read + Write, Cached, Cursor Paginated)
+ * Penne Dashboard — Google Apps Script v4 (Immutable Category ID Foreign Keys + Read/Write + Cache + Cursor Pagination)
  *
  * Setup Steps:
  * 1. Open your Google Sheet -> Extensions -> Apps Script -> paste this into Code.gs -> Save.
- * 2. In the top toolbar dropdown, select `setupSheetSchema` and click Run (adds missing columns & tabs safely).
+ * 2. In the top toolbar dropdown, select `setupSheetSchema` and click Run
+ *    (adds `ID` to Categories, `Category ID` to Transactions & Subscriptions, and backfills existing rows safely).
  * 3. Project Settings -> Script Properties -> ensure `API_KEY` is set.
  * 4. Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
  */
@@ -19,6 +20,7 @@ const TXN_HEADERS_REQUIRED = [
   'Merchant / Sender',
   'ID',
   'Wishlist Item ID',
+  'Category ID',
 ];
 
 const CAT_HEADERS_REQUIRED = [
@@ -27,6 +29,7 @@ const CAT_HEADERS_REQUIRED = [
   'Group',
   'Monthly Limit (INR)',
   'Cadence',
+  'ID',
 ];
 
 const SETTINGS_HEADERS = ['Key', 'Value'];
@@ -45,6 +48,7 @@ const SUBSCRIPTION_HEADERS = [
   'Notes',
   'Created At',
   'Updated At',
+  'Category ID',
 ];
 
 const WISHLIST_HEADERS = [
@@ -63,20 +67,19 @@ const WISHLIST_HEADERS = [
 ];
 
 // ============================================================================
-// ONE-CLICK SCHEMA SETUP (Run once from Apps Script Editor)
+// ONE-CLICK SCHEMA SETUP & FOREIGN-KEY BACKFILL (Run once from Apps Script Editor)
 // ============================================================================
 
 function setupSheetSchema() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
-  // 1. Transactions tab (append missing columns without modifying existing A-F)
-  ensureSheetWithHeaders(ss, 'Transactions', TXN_HEADERS_REQUIRED);
-
-  // 2. Categories tab (append missing columns without modifying existing A-B)
-  ensureSheetWithHeaders(ss, 'Categories', CAT_HEADERS_REQUIRED);
-
-  // 3. Settings tab with default key-value rows if empty
+  // 1. Ensure all tabs & columns exist (appending new columns to the right)
+  const txnSheet = ensureSheetWithHeaders(ss, 'Transactions', TXN_HEADERS_REQUIRED);
+  const catSheet = ensureSheetWithHeaders(ss, 'Categories', CAT_HEADERS_REQUIRED);
   const settingsSheet = ensureSheetWithHeaders(ss, 'Settings', SETTINGS_HEADERS);
+  const subSheet = ensureSheetWithHeaders(ss, 'Subscriptions', SUBSCRIPTION_HEADERS);
+  ensureSheetWithHeaders(ss, 'Wishlist', WISHLIST_HEADERS);
+
   if (settingsSheet.getLastRow() < 2) {
     settingsSheet.getRange(2, 1, 4, 2).setValues([
       ['CARD_LIMIT_INR', 25000],
@@ -86,14 +89,81 @@ function setupSheetSchema() {
     ]);
   }
 
-  // 4. Subscriptions tab
-  ensureSheetWithHeaders(ss, 'Subscriptions', SUBSCRIPTION_HEADERS);
+  // 2. Backfill immutable `ID` on every Categories row (e.g. cat-food, cat-uncategorized)
+  const catNameToId = backfillCategoryIds(catSheet);
 
-  // 5. Wishlist tab
-  ensureSheetWithHeaders(ss, 'Wishlist', WISHLIST_HEADERS);
+  // 3. Backfill `Category ID` foreign key on Transactions & Subscriptions rows
+  backfillCategoryForeignKey(txnSheet, catNameToId);
+  backfillCategoryForeignKey(subSheet, catNameToId);
 
   bumpCacheVersion();
-  Logger.log('Penne Sheet schema setup completed successfully.');
+  Logger.log('Penne Sheet schema & Category ID foreign-key backfill completed.');
+}
+
+function backfillCategoryIds(catSheet) {
+  const nameToId = {};
+  const lastRow = catSheet.getLastRow();
+  if (lastRow < 2) return nameToId;
+
+  const lastCol = catSheet.getLastColumn();
+  const headers = getHeaders(catSheet, lastCol);
+  const nameIdx = headers.indexOf('Category');
+  const idIdx = headers.indexOf('ID');
+  if (nameIdx < 0 || idIdx < 0) return nameToId;
+
+  const range = catSheet.getRange(2, 1, lastRow - 1, lastCol);
+  const values = range.getValues();
+  let modified = false;
+
+  for (let i = 0; i < values.length; i++) {
+    const rawName = String(values[i][nameIdx] || '').trim();
+    if (!rawName) continue;
+    const isUncat = rawName.toUpperCase() === 'UNCATEGORIZED';
+    let id = String(values[i][idIdx] || '').trim();
+    if (!id) {
+      id = isUncat ? 'cat-sys-uncategorized' : generateUuidId('cat');
+      values[i][idIdx] = id;
+      modified = true;
+    }
+    nameToId[rawName.toUpperCase()] = id;
+    nameToId[slugify(rawName).toUpperCase()] = id;
+  }
+
+  if (modified) {
+    range.setValues(values);
+  }
+  return nameToId;
+}
+
+function backfillCategoryForeignKey(sheet, catNameToId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+
+  const lastCol = sheet.getLastColumn();
+  const headers = getHeaders(sheet, lastCol);
+  const catIdx = headers.indexOf('Category');
+  const catIdIdx = headers.indexOf('Category ID');
+  if (catIdx < 0 || catIdIdx < 0) return;
+
+  const range = sheet.getRange(2, 1, lastRow - 1, lastCol);
+  const values = range.getValues();
+  const fallbackUncatId = catNameToId['UNCATEGORIZED'] || 'cat-sys-uncategorized';
+  let modified = false;
+
+  for (let i = 0; i < values.length; i++) {
+    const existingId = String(values[i][catIdIdx] || '').trim();
+    if (existingId) continue;
+
+    const rawCat = String(values[i][catIdx] || 'UNCATEGORIZED').trim() || 'UNCATEGORIZED';
+    const upper = rawCat.toUpperCase();
+    const matchedId = catNameToId[upper] || catNameToId[slugify(rawCat).toUpperCase()] || fallbackUncatId;
+    values[i][catIdIdx] = matchedId;
+    modified = true;
+  }
+
+  if (modified) {
+    range.setValues(values);
+  }
 }
 
 function ensureSheetWithHeaders(ss, sheetName, requiredHeaders) {
@@ -113,7 +183,6 @@ function ensureSheetWithHeaders(ss, sheetName, requiredHeaders) {
       return String(h || '').trim();
     });
 
-  // If sheet is completely blank
   if (existingHeaders.every(function (h) { return h === ''; })) {
     sheet.getRange(1, 1, 1, requiredHeaders.length).setValues([requiredHeaders]);
     sheet.setFrozenRows(1);
@@ -121,7 +190,6 @@ function ensureSheetWithHeaders(ss, sheetName, requiredHeaders) {
   }
 
   let nextCol = existingHeaders.length;
-  // Trim trailing empty header columns
   while (nextCol > 0 && existingHeaders[nextCol - 1] === '') {
     nextCol--;
   }
@@ -232,7 +300,7 @@ function doPost(e) {
         result = handleDeleteTxn(ss, payload);
         break;
 
-      // Categories / Envelopes / Groups
+      // Categories / Envelopes / Groups (linked via immutable Category ID)
       case 'create_category':
         result = handleCreateCategory(ss, payload);
         break;
@@ -306,6 +374,24 @@ function doPost(e) {
 // READ HELPERS
 // ============================================================================
 
+function buildCategoryLookup(ss) {
+  const byId = {};
+  const byName = {};
+  const catSheet = ss.getSheetByName('Categories');
+  if (!catSheet || catSheet.getLastRow() < 2) return { byId: byId, byName: byName };
+
+  const rows = sheetToObjects(catSheet);
+  rows.forEach(function (r) {
+    const name = String(r.Category || '').trim();
+    if (!name) return;
+    const id = String(r.ID || '').trim() || 'cat-' + slugify(name);
+    byId[id] = name;
+    byName[name.toUpperCase()] = id;
+    byName[slugify(name).toUpperCase()] = id;
+  });
+  return { byId: byId, byName: byName };
+}
+
 function getBootstrapData(ss, limit) {
   const catSheet = ss.getSheetByName('Categories');
   const subSheet = ss.getSheetByName('Subscriptions');
@@ -373,9 +459,10 @@ function getTransactionsPage(ss, limit, cursorRow) {
 function computeMonthWindowStats(ss) {
   const sheet = ss.getSheetByName('Transactions');
   if (!sheet || sheet.getLastRow() < 2) {
-    return { prevIncome: 0, currIncome: 0, cardSpent: 0, bankSpent: 0, spentByCategory: {} };
+    return { prevIncome: 0, currIncome: 0, cardSpent: 0, bankSpent: 0, spentByCategory: {}, spentByCategoryId: {} };
   }
 
+  const lookup = buildCategoryLookup(ss);
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
   const headers = getHeaders(sheet, lastCol);
@@ -384,6 +471,7 @@ function computeMonthWindowStats(ss) {
   const typeIdx = headers.indexOf('Type');
   const accIdx = headers.indexOf('Account Type');
   const catIdx = headers.indexOf('Category');
+  const catIdIdx = headers.indexOf('Category ID');
 
   const now = new Date();
   const currStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
@@ -398,6 +486,8 @@ function computeMonthWindowStats(ss) {
   let cardSpent = 0;
   let bankSpent = 0;
   const spentByCategory = {};
+  const spentByCategoryId = {};
+  const transferCatId = lookup.byName['TRANSFER'] || '';
 
   for (let i = 0; i < values.length; i++) {
     const r = values[i];
@@ -407,7 +497,22 @@ function computeMonthWindowStats(ss) {
     const amt = Math.abs(Number(r[amtIdx]) || 0);
     const type = String(r[typeIdx] || '').trim().toUpperCase();
     const acc = String(r[accIdx] || '').trim().toUpperCase();
-    const cat = String(r[catIdx] || 'UNCATEGORIZED').trim().toUpperCase() || 'UNCATEGORIZED';
+    const rawCat = catIdx >= 0 ? String(r[catIdx] || 'UNCATEGORIZED').trim() || 'UNCATEGORIZED' : '';
+    const rawCatId = catIdIdx >= 0 ? String(r[catIdIdx] || '').trim() : '';
+    const resolvedCatId =
+      rawCatId ||
+      (rawCat ? lookup.byName[rawCat.toUpperCase()] || lookup.byName[slugify(rawCat).toUpperCase()] : '') ||
+      lookup.byName['UNCATEGORIZED'] ||
+      'cat-sys-uncategorized';
+
+    // Transfers (e.g. savings -> credit card) are excluded from both inflow and outflow
+    if (
+      type === 'TRANSFER' ||
+      rawCat.toUpperCase() === 'TRANSFER' ||
+      (transferCatId && resolvedCatId === transferCatId)
+    ) {
+      continue;
+    }
 
     if (type === 'CREDIT') {
       if (d >= prevStart && d < currStart) prevIncome += amt;
@@ -415,7 +520,9 @@ function computeMonthWindowStats(ss) {
     } else if (type === 'DEBIT' && d >= currStart && d < currEnd) {
       if (acc === 'BANK_CARD') cardSpent += amt;
       else bankSpent += amt;
-      spentByCategory[cat] = (spentByCategory[cat] || 0) + amt;
+      const catLabel = lookup.byId[resolvedCatId] || rawCat || 'UNCATEGORIZED';
+      spentByCategory[catLabel.toUpperCase()] = (spentByCategory[catLabel.toUpperCase()] || 0) + amt;
+      spentByCategoryId[resolvedCatId] = (spentByCategoryId[resolvedCatId] || 0) + amt;
     }
   }
 
@@ -425,6 +532,7 @@ function computeMonthWindowStats(ss) {
     cardSpent: cardSpent,
     bankSpent: bankSpent,
     spentByCategory: spentByCategory,
+    spentByCategoryId: spentByCategoryId,
   };
 }
 
@@ -436,7 +544,6 @@ function getMonthTransactions(ss, year, month) {
   const headers = values[0].map(function (h) { return String(h || '').trim(); });
   const dateIdx = headers.indexOf('Date & Time');
 
-  // Include previous month for MoM delta comparison
   const startMs = new Date(year, month - 2, 1).getTime();
   const endMs = new Date(year, month, 1).getTime();
 
@@ -483,25 +590,30 @@ function readSettingsMap(ss) {
 function handleCreateTxn(ss, p) {
   const sheet = ensureSheetWithHeaders(ss, 'Transactions', TXN_HEADERS_REQUIRED);
   const headers = getHeaders(sheet, sheet.getLastColumn());
+  const lookup = buildCategoryLookup(ss);
 
   const id = p.id || generateId('txn');
+  const uncatId = lookup.byName['UNCATEGORIZED'] || 'cat-sys-uncategorized';
+  const catId = p.category_id || lookup.byName[String(p.category || 'UNCATEGORIZED').toUpperCase()] || uncatId;
+  const catLabel = lookup.byId[catId] || String(p.category || 'UNCATEGORIZED');
+
   const record = {
     'Date & Time': p.created_at || new Date().toISOString(),
     'Amount (INR)': Number(p.amount_inr) || 0,
     Type: String(p.txn_type || 'DEBIT').toUpperCase(),
     'Account Type': String(p.payment_method || 'BANK_ACCOUNT').toUpperCase(),
-    Category: String(p.category || 'UNCATEGORIZED').toUpperCase(),
+    Category: catLabel,
     'Merchant / Sender': p.description ? String(p.description).trim() : 'N/A',
     ID: id,
     'Wishlist Item ID': p.wishlist_item_id || '',
+    'Category ID': catId,
   };
 
   const rowValues = headers.map(function (h) {
     return record[h] !== undefined ? record[h] : '';
   });
   sheet.appendRow(rowValues);
-  const newRowNum = sheet.getLastRow();
-  record._row = newRowNum;
+  record._row = sheet.getLastRow();
   return record;
 }
 
@@ -512,17 +624,30 @@ function handleUpdateTxn(ss, p) {
   const rowNum = findTxnRow(sheet, headers, p.id);
   if (!rowNum) throw new Error('Transaction not found: ' + p.id);
 
+  const lookup = buildCategoryLookup(ss);
   const currentValues = sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0];
   const currentObj = rowToObject(headers, currentValues);
 
   const idVal = currentObj.ID || (String(p.id || '').indexOf('sheet-row-') === 0 ? generateId('txn') : p.id);
+  const uncatId = lookup.byName['UNCATEGORIZED'] || 'cat-sys-uncategorized';
+  const nextCatId =
+    p.category_id !== undefined
+      ? p.category_id
+      : currentObj['Category ID'] || lookup.byName[String(currentObj.Category || 'UNCATEGORIZED').toUpperCase()] || uncatId;
+  const nextCatLabel =
+    p.category_id !== undefined
+      ? lookup.byId[nextCatId] || String(p.category || currentObj.Category || 'UNCATEGORIZED')
+      : p.category !== undefined
+      ? String(p.category)
+      : currentObj.Category;
+
   const updates = {
     'Date & Time': p.created_at !== undefined ? p.created_at : currentObj['Date & Time'],
     'Amount (INR)': p.amount_inr !== undefined ? Number(p.amount_inr) : currentObj['Amount (INR)'],
     Type: p.txn_type !== undefined ? String(p.txn_type).toUpperCase() : currentObj.Type,
     'Account Type':
       p.payment_method !== undefined ? String(p.payment_method).toUpperCase() : currentObj['Account Type'],
-    Category: p.category !== undefined ? String(p.category).toUpperCase() : currentObj.Category,
+    Category: nextCatLabel,
     'Merchant / Sender':
       p.description !== undefined
         ? p.description
@@ -532,6 +657,7 @@ function handleUpdateTxn(ss, p) {
     ID: idVal,
     'Wishlist Item ID':
       p.wishlist_item_id !== undefined ? p.wishlist_item_id || '' : currentObj['Wishlist Item ID'] || '',
+    'Category ID': nextCatId,
   };
 
   const nextValues = headers.map(function (h, idx) {
@@ -558,7 +684,6 @@ function findTxnRow(sheet, headers, id) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return null;
 
-  // 1. Try matching by explicit ID column first
   const idIdx = headers.indexOf('ID');
   if (idIdx >= 0) {
     const idCol = sheet.getRange(2, idIdx + 1, lastRow - 1, 1).getValues();
@@ -569,7 +694,6 @@ function findTxnRow(sheet, headers, id) {
     }
   }
 
-  // 2. Fallback: sheet-row-<rowNum> for rows imported without an ID
   if (strId.indexOf('sheet-row-') === 0) {
     const rowNum = Number(strId.replace('sheet-row-', ''));
     if (isFinite(rowNum) && rowNum >= 2 && rowNum <= lastRow) {
@@ -580,35 +704,25 @@ function findTxnRow(sheet, headers, id) {
 }
 
 // ============================================================================
-// WRITE HANDLERS — CATEGORIES / BUDGETS / GROUPS
+// WRITE HANDLERS — CATEGORIES / BUDGETS / GROUPS (IMMUTABLE ID)
 // ============================================================================
 
 function handleCreateCategory(ss, p) {
   const sheet = ensureSheetWithHeaders(ss, 'Categories', CAT_HEADERS_REQUIRED);
   const headers = getHeaders(sheet, sheet.getLastColumn());
 
-  const catCode = toCategoryCode(p.category || p.name);
-  if (!catCode) throw new Error('Category name is required');
+  const displayName = String(p.name || p.category || '').trim();
+  if (!displayName) throw new Error('Category name is required');
 
-  const existingRow = findRowByColumn(sheet, headers, 'Category', catCode, true);
-  if (existingRow) {
-    return handleUpdateCategory(ss, {
-      original_category: catCode,
-      category: catCode,
-      group: p.group,
-      monthly_limit_inr: p.monthly_limit_inr,
-      cadence: p.cadence,
-      description: p.description,
-    });
-  }
-
-  const record = {
-    Category: catCode,
-    Description: p.description || '',
-    Group: p.group || 'Spending Categories',
-    'Monthly Limit (INR)': Number(p.monthly_limit_inr) || 0,
-    Cadence: p.cadence || 'monthly',
-  };
+  const id = p.id || generateUuidId('cat');
+    const record = {
+      Category: displayName,
+      Description: p.description || '',
+      Group: p.group || '',
+      'Monthly Limit (INR)': Number(p.monthly_limit_inr) || 0,
+      Cadence: p.cadence || 'monthly',
+      ID: id,
+    };
 
   sheet.appendRow(headers.map(function (h) { return record[h] !== undefined ? record[h] : ''; }));
   return record;
@@ -619,25 +733,29 @@ function handleUpdateCategory(ss, p) {
   const lastCol = sheet.getLastColumn();
   const headers = getHeaders(sheet, lastCol);
 
-  const lookupCode = toCategoryCode(p.original_category || p.category || p.name);
-  const rowNum = findRowByColumn(sheet, headers, 'Category', lookupCode, true);
+  // Match by immutable ID first; fall back to Category name for legacy rows
+  let rowNum = p.id ? findRowByColumn(sheet, headers, 'ID', p.id, false) : null;
+  if (!rowNum && (p.original_category || p.category || p.name)) {
+    rowNum = findRowByColumn(sheet, headers, 'Category', p.original_category || p.category || p.name, true);
+  }
   if (!rowNum) {
     return handleCreateCategory(ss, p);
   }
 
   const currentValues = sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0];
   const currentObj = rowToObject(headers, currentValues);
-  const newCode = p.category || p.name ? toCategoryCode(p.category || p.name) : currentObj.Category;
+  const stableId = String(currentObj.ID || p.id || generateUuidId('cat')).trim();
 
   const updates = {
-    Category: newCode,
+    Category: p.name !== undefined ? String(p.name).trim() : (p.category !== undefined ? String(p.category).trim() : currentObj.Category),
     Description: p.description !== undefined ? p.description : currentObj.Description || '',
-    Group: p.group !== undefined ? p.group : currentObj.Group || 'Spending Categories',
+    Group: p.group !== undefined ? p.group : currentObj.Group || '',
     'Monthly Limit (INR)':
       p.monthly_limit_inr !== undefined
         ? Number(p.monthly_limit_inr) || 0
         : Number(currentObj['Monthly Limit (INR)']) || 0,
     Cadence: p.cadence !== undefined ? p.cadence : currentObj.Cadence || 'monthly',
+    ID: stableId,
   };
 
   const nextValues = headers.map(function (h, idx) {
@@ -651,13 +769,18 @@ function handleDeleteCategory(ss, p) {
   const sheet = ss.getSheetByName('Categories');
   if (!sheet) throw new Error('Categories sheet not found');
   const headers = getHeaders(sheet, sheet.getLastColumn());
-  const code = toCategoryCode(p.category || p.name);
-  if (code === 'UNCATEGORIZED') throw new Error('Cannot delete system category UNCATEGORIZED');
 
-  const rowNum = findRowByColumn(sheet, headers, 'Category', code, true);
-  if (!rowNum) throw new Error('Category not found: ' + code);
+  if (p.id === 'cat-sys-uncategorized' || String(p.category || '').toUpperCase() === 'UNCATEGORIZED') {
+    throw new Error('Cannot delete system category Uncategorized');
+  }
+
+  let rowNum = p.id ? findRowByColumn(sheet, headers, 'ID', p.id, false) : null;
+  if (!rowNum && (p.category || p.name)) {
+    rowNum = findRowByColumn(sheet, headers, 'Category', p.category || p.name, true);
+  }
+  if (!rowNum) throw new Error('Category not found: ' + (p.id || p.category));
   sheet.deleteRow(rowNum);
-  return { deleted: true, category: code };
+  return { deleted: true, id: p.id };
 }
 
 function handleRenameGroup(ss, p) {
@@ -686,7 +809,7 @@ function handleRenameGroup(ss, p) {
 }
 
 function handleDeleteGroup(ss, p) {
-  return handleRenameGroup(ss, { old_name: p.name, new_name: 'Spending Categories' });
+  return handleRenameGroup(ss, { old_name: p.name, new_name: '' });
 }
 
 // ============================================================================
@@ -696,7 +819,11 @@ function handleDeleteGroup(ss, p) {
 function handleCreateSubscription(ss, p) {
   const sheet = ensureSheetWithHeaders(ss, 'Subscriptions', SUBSCRIPTION_HEADERS);
   const headers = getHeaders(sheet, sheet.getLastColumn());
+  const lookup = buildCategoryLookup(ss);
   const nowIso = new Date().toISOString();
+
+  const catId = p.category_id || 'cat-uncategorized';
+  const catLabel = lookup.byId[catId] || p.category || 'UNCATEGORIZED';
 
   const record = {
     ID: p.id || generateId('sub'),
@@ -705,13 +832,14 @@ function handleCreateSubscription(ss, p) {
     'Billing Cycle': p.billing_cycle || 'monthly',
     'Next Billing Date': p.next_billing_date || nowIso.split('T')[0],
     'Account Type': String(p.payment_method || 'BANK_CARD').toUpperCase(),
-    Category: p.category ? toCategoryCode(p.category) : 'UNCATEGORIZED',
+    Category: catLabel,
     Status: p.status || 'active',
     'Auto Renew': p.auto_renew !== false ? 'TRUE' : 'FALSE',
     'Merchant Pattern': p.merchant_pattern || '',
     Notes: p.notes || '',
     'Created At': nowIso,
     'Updated At': nowIso,
+    'Category ID': catId,
   };
 
   sheet.appendRow(headers.map(function (h) { return record[h] !== undefined ? record[h] : ''; }));
@@ -725,8 +853,12 @@ function handleUpdateSubscription(ss, p) {
   const rowNum = findRowByColumn(sheet, headers, 'ID', p.id, false);
   if (!rowNum) throw new Error('Subscription not found: ' + p.id);
 
+  const lookup = buildCategoryLookup(ss);
   const currentValues = sheet.getRange(rowNum, 1, 1, lastCol).getValues()[0];
   const cur = rowToObject(headers, currentValues);
+
+  const nextCatId = p.category_id !== undefined ? p.category_id : cur['Category ID'] || 'cat-uncategorized';
+  const nextCatLabel = p.category_id !== undefined ? lookup.byId[nextCatId] || cur.Category : cur.Category;
 
   const updates = {
     Name: p.name !== undefined ? String(p.name).trim() : cur.Name,
@@ -735,13 +867,14 @@ function handleUpdateSubscription(ss, p) {
     'Next Billing Date': p.next_billing_date !== undefined ? p.next_billing_date : cur['Next Billing Date'],
     'Account Type':
       p.payment_method !== undefined ? String(p.payment_method).toUpperCase() : cur['Account Type'],
-    Category: p.category !== undefined ? toCategoryCode(p.category) : cur.Category,
+    Category: nextCatLabel,
     Status: p.status !== undefined ? p.status : cur.Status,
     'Auto Renew':
       p.auto_renew !== undefined ? (p.auto_renew ? 'TRUE' : 'FALSE') : cur['Auto Renew'],
     'Merchant Pattern': p.merchant_pattern !== undefined ? p.merchant_pattern : cur['Merchant Pattern'],
     Notes: p.notes !== undefined ? p.notes : cur.Notes,
     'Updated At': new Date().toISOString(),
+    'Category ID': nextCatId,
   };
 
   const nextValues = headers.map(function (h, idx) {
@@ -776,6 +909,7 @@ function handleRenewSubscription(ss, p) {
     amount_inr: Number(cur['Amount (INR)']) || 0,
     txn_type: 'DEBIT',
     payment_method: cur['Account Type'] || 'BANK_CARD',
+    category_id: cur['Category ID'] || 'cat-uncategorized',
     category: cur.Category || 'UNCATEGORIZED',
     description: 'Subscription: ' + cur.Name,
   });
@@ -886,11 +1020,14 @@ function handleAllocateWishlist(ss, p) {
   });
 
   if (alloc > 0) {
+    const lookup = buildCategoryLookup(ss);
+    const otherId = lookup.byName['OTHER'] || lookup.byName['UNCATEGORIZED'] || 'cat-sys-uncategorized';
     handleCreateTxn(ss, {
       amount_inr: alloc,
       txn_type: 'DEBIT',
       payment_method: p.payment_method || 'BANK_ACCOUNT',
-      category: 'OTHER',
+      category_id: otherId,
+      category: lookup.byId[otherId] || 'OTHER',
       description: 'Wishlist: ' + cur.Title,
       wishlist_item_id: p.item_id,
     });
@@ -1010,12 +1147,18 @@ function generateId(prefix) {
   return prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 }
 
-function toCategoryCode(raw) {
-  return String(raw || '')
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
+function generateUuidId(prefix) {
+  return prefix + '-' + Utilities.getUuid().slice(0, 8);
+}
+
+function slugify(raw) {
+  return (
+    String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'uncategorized'
+  );
 }
 
 function getHeaders(sheet, lastCol) {

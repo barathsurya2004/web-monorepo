@@ -325,6 +325,7 @@ export function useDashboardData(isAuthenticated: boolean) {
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.envelopeGroups, exact: true }),
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.wishlist, exact: true }),
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.subscriptions, exact: true }),
+        queryClient.invalidateQueries({ queryKey: ['monthlyInsights'] }),
       ]);
     },
     createTxnMutation,
