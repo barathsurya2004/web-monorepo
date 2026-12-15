@@ -441,29 +441,43 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
       />
 
       {/* Segmented Sub-view Navigation Toggle */}
-      <div className="flex items-center p-1 rounded-2xl bg-[#14122B]/90 border border-white/10 shadow-inner">
+      <div
+        role="tablist"
+        aria-label="Budget views"
+        className="relative grid grid-cols-2 p-1 rounded-2xl bg-[#14122B]/90 border border-white/10 shadow-inner select-none"
+      >
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-gradient-to-r from-[#2E285E] to-[#231F4A] border border-white/15 shadow-md transition-transform duration-[240ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+            activeSubView === 'subscriptions' ? 'translate-x-full' : 'translate-x-0'
+          }`}
+        />
         <button
           type="button"
+          role="tab"
+          aria-selected={activeSubView === 'envelopes'}
           onClick={() => setActiveSubView('envelopes')}
-          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+          className={`relative z-10 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer whitespace-nowrap ${
             activeSubView === 'envelopes'
-              ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+              ? 'text-white'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Folder className="w-3.5 h-3.5 text-[#FBD8B3]" />
+          <Folder className="w-3.5 h-3.5 text-[#FBD8B3] shrink-0" />
           <span>Envelopes ({unifiedEnvelopes.filter((e) => !e.is_system).length})</span>
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeSubView === 'subscriptions'}
           onClick={() => setActiveSubView('subscriptions')}
-          className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+          className={`relative z-10 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer whitespace-nowrap ${
             activeSubView === 'subscriptions'
-              ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+              ? 'text-white'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Receipt className="w-3.5 h-3.5 text-[#A8E6CF]" />
+          <Receipt className="w-3.5 h-3.5 text-[#A8E6CF] shrink-0" />
           <span>Subscriptions ({subscriptionsData?.active_count ?? subscriptionsList.length})</span>
         </button>
       </div>
@@ -785,7 +799,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                                     ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                                     : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                                 }`}
-                                title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
+                                title={tx.payment_method === 'bank_card' ? 'Future Me (CC)' : 'Real Money (UPI)'}
                               >
                                 {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                               </span>

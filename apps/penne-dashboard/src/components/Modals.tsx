@@ -163,8 +163,8 @@ export const NewTxnModal: React.FC<NewTxnModalProps> = ({
           </label>
           <div className="grid grid-cols-2 gap-2">
             {[
-              { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard },
-              { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark }
+              { id: 'bank_card', label: 'Future Me (CC)', icon: CreditCard },
+              { id: 'bank_account', label: 'Real Money (UPI)', icon: Landmark }
             ].map((m) => {
               const Icon = m.icon;
               return (
@@ -393,8 +393,8 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
             </label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard },
-                { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark }
+                { id: 'bank_card', label: 'Future Me (CC)', icon: CreditCard },
+                { id: 'bank_account', label: 'Real Money (UPI)', icon: Landmark }
               ].map((m) => {
                 const Icon = m.icon;
                 return (
@@ -684,8 +684,8 @@ export const WishlistTxnModal: React.FC<WishlistTxnModalProps> = ({
             </label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark },
-                { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard }
+                { id: 'bank_account', label: 'Real Money (UPI)', icon: Landmark },
+                { id: 'bank_card', label: 'Future Me (CC)', icon: CreditCard }
               ].map((m) => {
                 const Icon = m.icon;
                 const active = paymentMethod === m.id;
@@ -1428,8 +1428,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
               options={[
-                { value: 'bank_card', label: 'Tap & Swipe (CC)' },
-                { value: 'bank_account', label: 'Zap UPI / Bank' },
+                { value: 'bank_card', label: 'Future Me (CC)' },
+                { value: 'bank_account', label: 'Real Money (UPI)' },
                 { value: 'upi', label: 'UPI AutoPay' },
               ]}
             />

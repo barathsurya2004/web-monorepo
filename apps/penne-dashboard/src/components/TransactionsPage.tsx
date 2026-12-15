@@ -284,7 +284,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
             }`}
           >
-            Tap &amp; Swipe ({cardCount})
+            Future Me ({cardCount})
           </button>
 
           <button
@@ -296,7 +296,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
             }`}
           >
-            Zap UPI ({bankCount})
+            Real Money ({bankCount})
           </button>
 
           <button
@@ -460,7 +460,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                   ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                                   : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                               }`}
-                              title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
+                              title={tx.payment_method === 'bank_card' ? 'Future Me (CC)' : 'Real Money (UPI)'}
                             >
                               {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                             </span>

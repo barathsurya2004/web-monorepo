@@ -678,29 +678,43 @@ const AppInner: React.FC = () => {
             />
 
             {/* Segmented Toggle: Savings Vaults | Wishlist */}
-            <div className="flex items-center p-1 rounded-2xl bg-[#14122B]/90 border border-white/10 shadow-inner">
+            <div
+              role="tablist"
+              aria-label="Vault views"
+              className="relative grid grid-cols-2 p-1 rounded-2xl bg-[#14122B]/90 border border-white/10 shadow-inner select-none"
+            >
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-xl bg-gradient-to-r from-[#2E285E] to-[#231F4A] border border-white/15 shadow-md transition-transform duration-[240ms] ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+                  vaultSubTab === 'wishlist' ? 'translate-x-full' : 'translate-x-0'
+                }`}
+              />
               <button
                 type="button"
+                role="tab"
+                aria-selected={vaultSubTab === 'savings'}
                 onClick={() => setVaultSubTab('savings')}
-                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+                className={`relative z-10 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                   vaultSubTab === 'savings'
-                    ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+                    ? 'text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <PiggyBank className="w-3.5 h-3.5 text-[#A8E6CF]" />
+                <PiggyBank className="w-3.5 h-3.5 text-[#A8E6CF] shrink-0" />
                 <span>Savings</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={vaultSubTab === 'wishlist'}
                 onClick={() => setVaultSubTab('wishlist')}
-                className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer ${
+                className={`relative z-10 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors duration-200 cursor-pointer whitespace-nowrap ${
                   vaultSubTab === 'wishlist'
-                    ? 'bg-gradient-to-r from-[#2A2454] to-[#1E1A3D] text-white shadow-md border border-white/15'
+                    ? 'text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <ShoppingBag className="w-3.5 h-3.5 text-[#C8B6FF]" />
+                <ShoppingBag className="w-3.5 h-3.5 text-[#C8B6FF] shrink-0" />
                 <span>Wishlist</span>
               </button>
             </div>

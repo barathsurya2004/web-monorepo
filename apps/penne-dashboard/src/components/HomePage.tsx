@@ -442,7 +442,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   CC
                 </div>
                 <div>
-                  <span className="font-bold text-slate-100 block text-xs">Tap &amp; Swipe (CC)</span>
+                  <span className="font-bold text-slate-100 block text-xs">Future Me (CC)</span>
                   <span className="text-[10px] font-mono text-slate-400">Credit Card Limit</span>
                 </div>
               </div>
@@ -478,7 +478,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   UPI
                 </div>
                 <div>
-                  <span className="font-bold text-slate-100 block text-xs">Zap UPI / Bank</span>
+                  <span className="font-bold text-slate-100 block text-xs">Real Money (UPI)</span>
                   <span className="text-[10px] font-mono text-slate-400">Direct Bank &amp; UPI Rail</span>
                 </div>
               </div>
@@ -612,7 +612,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                               : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                           }`}
-                          title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
+                          title={tx.payment_method === 'bank_card' ? 'Future Me (CC)' : 'Real Money (UPI)'}
                         >
                           {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                         </span>

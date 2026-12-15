@@ -525,7 +525,7 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
               }`}
             >
               <Landmark className="w-3.5 h-3.5 shrink-0" />
-              <span>Zap UPI / Bank</span>
+              <span>Real Money (UPI)</span>
             </button>
             <button
               type="button"
@@ -537,7 +537,7 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
               }`}
             >
               <CreditCard className="w-3.5 h-3.5 shrink-0" />
-              <span>Tap &amp; Swipe (CC)</span>
+              <span>Future Me (CC)</span>
             </button>
           </div>
           <p className="text-[10px] font-mono text-slate-400 text-center">
