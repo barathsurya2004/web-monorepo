@@ -33,7 +33,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { EnvelopeMonogramBadge } from '../utils/envelopeVisuals';
-import { calculateSafeDailySpend } from '../utils/cadence';
+import { calculateSafeDailySpend, normalizeBudgetToMonthly } from '../utils/cadence';
 import { BudgetOverviewSkeleton, CategoryListSkeleton } from './Skeleton';
 import { PageTagHeader } from './PageTagHeader';
 import { QUERY_KEYS } from '../hooks/useDashboardData';
@@ -142,8 +142,8 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
   } = useQuery<SubscriptionSummary>({
     queryKey: QUERY_KEYS.subscriptions,
     queryFn: () => subscriptionsApi.getSubscriptions(),
-    staleTime: 1000 * 60 * 2,
-    refetchOnWindowFocus: true,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
   });
 
   const subscriptionsList = useMemo(() => {
@@ -360,7 +360,11 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
 
   const totalBudgetedAmount = unifiedEnvelopes
     .filter((e) => !e.is_system)
-    .reduce((acc, e) => acc + e5ToAmount(e.allocated_amount_e5 || e.target_amount_e5), 0);
+    .reduce(
+      (acc, e) =>
+        acc + normalizeBudgetToMonthly(e5ToAmount(e.allocated_amount_e5 || e.target_amount_e5), e.cadence),
+      0
+    );
 
   const totalEnvelopeSpentAmount = unifiedEnvelopes
     .filter((e) => !e.is_system)
@@ -384,7 +388,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
     : totalIncomeAmount - totalSpentAmount;
 
   const filteredEnvelopes = useMemo(() => {
-    return unifiedEnvelopes.filter((e) => {
+    const list = unifiedEnvelopes.filter((e) => {
       if (filterTab === 'untracked') return e.is_system;
       if (filterTab === 'all') {
         const hasCustom = unifiedEnvelopes.some((item) => !item.is_system);
@@ -395,12 +399,25 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
       const stats = envStats.get(e.id) || { spent_e5: 0, count: 0 };
       const spent = e5ToAmount(stats.spent_e5);
       const target = e5ToAmount(e.allocated_amount_e5 || e.target_amount_e5);
-      const pct = target > 0 ? (spent / target) * 100 : 0;
+      if (target <= 0) return false;
+      const pct = (spent / target) * 100;
 
       if (filterTab === 'warning') return pct >= 80 && pct <= 100;
       if (filterTab === 'over') return pct > 100;
       if (filterTab === 'healthy') return pct < 80;
       return true;
+    });
+
+    // Sort budgeted & active-spend categories to the top
+    return [...list].sort((a, b) => {
+      const aTarget = a.allocated_amount_e5 || a.target_amount_e5 || 0;
+      const bTarget = b.allocated_amount_e5 || b.target_amount_e5 || 0;
+      const aSpent = envStats.get(a.id)?.spent_e5 || 0;
+      const bSpent = envStats.get(b.id)?.spent_e5 || 0;
+      const aScore = (aTarget > 0 ? 2 : 0) + (aSpent > 0 ? 1 : 0);
+      const bScore = (bTarget > 0 ? 2 : 0) + (bSpent > 0 ? 1 : 0);
+      if (bScore !== aScore) return bScore - aScore;
+      return bSpent - aSpent;
     });
   }, [unifiedEnvelopes, filterTab, envStats]);
 
@@ -456,10 +473,10 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
         <div className="velvet-card p-4 space-y-3 text-left border-rose-500/30 bg-rose-950/30">
           <div className="flex items-center gap-2 text-rose-300">
             <WifiOff className="w-5 h-5 shrink-0" />
-            <h3 className="font-extrabold text-sm text-white">Backend Server Offline</h3>
+            <h3 className="font-extrabold text-sm text-white">Google Sheets Unreachable</h3>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed font-mono">
-            Cannot reach backend server. Please verify <code className="text-[#FBD8B3] font-mono">penne-server</code> is running.
+            Could not sync with your Google Sheets Apps Script endpoint. Check your connection and try again.
           </p>
           <div className="flex items-center gap-2 pt-1">
             {onRetryConnection && (
@@ -602,14 +619,38 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
             const stats = envStats.get(env.id) || { spent_e5: 0, count: 0 };
             const spent = e5ToAmount(stats.spent_e5);
             const target = e5ToAmount(env.allocated_amount_e5 || env.target_amount_e5);
-            const remaining = target - spent;
-            const pct = target > 0 ? Math.min(Math.round((spent / target) * 100), 150) : 0;
-            const isWarning = pct >= 80 && pct <= 100;
-            const isOver = pct > 100;
+            const hasBudget = target > 0;
+            const remaining = hasBudget ? target - spent : 0;
+            const pct = hasBudget ? Math.min(Math.round((spent / target) * 100), 150) : 0;
+            const isWarning = hasBudget && pct >= 80 && pct <= 100;
+            const isOver = hasBudget && pct > 100;
             const isExpanded = expandedEnvId === env.id;
             const { safeDaily, daysRemaining } = calculateSafeDailySpend(remaining, env.cadence);
 
             const mappedTxns = safeTxns.filter((t) => t && t.envelope_id === env.id && t.txn_type === 'debit');
+
+            const openEdit = () => {
+              if (!onSelectEnvelopeForEdit) return;
+              onSelectEnvelopeForEdit(
+                env.matchedEnv
+                  ? {
+                      ...env.matchedEnv,
+                      name: env.name,
+                      target_amount_e5: env.allocated_amount_e5 || env.target_amount_e5,
+                      cadence: env.cadence,
+                    }
+                  : {
+                      id: env.id,
+                      user_uuid: '',
+                      envelope_group_id: env.envelope_group_id || '',
+                      name: env.name,
+                      target_amount_e5: env.allocated_amount_e5 || env.target_amount_e5,
+                      cadence: env.cadence,
+                      country_iso2: 'IN',
+                      is_system: env.is_system,
+                    }
+              );
+            };
 
             return (
               <div key={env.id} className="velvet-card p-4 space-y-3 shadow-xl">
@@ -618,45 +659,42 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                     <EnvelopeMonogramBadge name={env.name} size="md" />
                     <div className="min-w-0">
                       <h3 className="text-xs font-bold text-white truncate">{env.name || 'Custom Category'}</h3>
-                      <span className="text-[10px] font-mono text-slate-400 capitalize">{env.cadence || 'monthly'} allocation</span>
+                      <span className="text-[10px] font-mono text-slate-400 capitalize">
+                        {hasBudget
+                          ? (env.cadence || 'monthly').toLowerCase() === 'monthly'
+                            ? 'monthly allocation'
+                            : `${env.cadence} • ~${formatINR(normalizeBudgetToMonthly(target, env.cadence))}/mo`
+                          : 'No budget limit set'}
+                      </span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                        isOver
-                          ? 'bg-[#FFB5A7]/20 text-[#FFB5A7] border border-[#FFB5A7]/30'
-                          : isWarning
-                          ? 'bg-[#FBD8B3]/20 text-[#FBD8B3] border border-[#FBD8B3]/30'
-                          : 'bg-[#A8E6CF]/20 text-[#A8E6CF] border border-[#A8E6CF]/20'
-                      }`}
-                    >
-                      {isOver ? 'Over Limit' : isWarning ? '80%+ Alert' : 'Healthy'}
-                    </span>
+                    {!hasBudget && onSelectEnvelopeForEdit ? (
+                      <button
+                        onClick={openEdit}
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FBD8B3]/15 text-[#FBD8B3] border border-[#FBD8B3]/35 hover:bg-[#FBD8B3]/25 transition-colors cursor-pointer"
+                      >
+                        Set Limit
+                      </button>
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          !hasBudget
+                            ? 'bg-white/5 text-slate-400 border border-white/10'
+                            : isOver
+                            ? 'bg-[#FFB5A7]/20 text-[#FFB5A7] border border-[#FFB5A7]/30'
+                            : isWarning
+                            ? 'bg-[#FBD8B3]/20 text-[#FBD8B3] border border-[#FBD8B3]/30'
+                            : 'bg-[#A8E6CF]/20 text-[#A8E6CF] border border-[#A8E6CF]/20'
+                        }`}
+                      >
+                        {!hasBudget ? 'No Limit' : isOver ? 'Over Limit' : isWarning ? '80%+ Alert' : 'Healthy'}
+                      </span>
+                    )}
                     {onSelectEnvelopeForEdit && (
                       <button
-                        onClick={() =>
-                          onSelectEnvelopeForEdit(
-                            env.matchedEnv
-                              ? {
-                                  ...env.matchedEnv,
-                                  name: env.name,
-                                  target_amount_e5: env.allocated_amount_e5 || env.target_amount_e5,
-                                  cadence: env.cadence,
-                                }
-                              : {
-                                  id: env.id,
-                                  user_uuid: '',
-                                  envelope_group_id: env.envelope_group_id || '',
-                                  name: env.name,
-                                  target_amount_e5: env.allocated_amount_e5 || env.target_amount_e5,
-                                  cadence: env.cadence,
-                                  country_iso2: 'IN',
-                                  is_system: env.is_system,
-                                }
-                          )
-                        }
+                        onClick={openEdit}
                         className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 active:scale-95 transition-all cursor-pointer"
                         title="Edit Envelope"
                       >
@@ -673,16 +711,20 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                       className={`h-full rounded-full transition-all duration-500 ${
                         isOver ? 'bg-[#FFB5A7]' : isWarning ? 'bg-[#FBD8B3]' : 'bg-[#A8E6CF]'
                       }`}
-                      style={{ width: `${Math.min(pct, 100)}%` }}
+                      style={{ width: `${hasBudget ? Math.min(pct, 100) : 0}%` }}
                     />
                   </div>
                   <div className="flex justify-between text-[10px] font-mono text-slate-400">
-                    <span>{pct}% allocated burn</span>
-                    <span
-                      title={`${formatINR(Math.max(0, remaining))} remaining across ${daysRemaining} day${daysRemaining === 1 ? '' : 's'} in this ${env.cadence || 'monthly'} cadence`}
-                    >
-                      Safe: ~{formatINR(safeDaily)}/day
-                    </span>
+                    <span>{hasBudget ? `${pct}% allocated burn` : 'No monthly limit configured'}</span>
+                    {hasBudget ? (
+                      <span
+                        title={`${formatINR(Math.max(0, remaining))} remaining across ${daysRemaining} day${daysRemaining === 1 ? '' : 's'} in this ${env.cadence || 'monthly'} cadence`}
+                      >
+                        Safe: ~{formatINR(safeDaily)}/day
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">Tap Set Limit</span>
+                    )}
                   </div>
                 </div>
 
@@ -690,7 +732,9 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/5 text-center font-mono">
                   <div className="velvet-card-subtle p-2">
                     <span className="text-[9px] text-slate-400 block uppercase font-bold">Budget</span>
-                    <span className="text-xs font-semibold text-slate-200">{formatINR(target)}</span>
+                    <span className="text-xs font-semibold text-slate-200">
+                      {hasBudget ? formatINR(target) : 'Not set'}
+                    </span>
                   </div>
                   <div className="velvet-card-subtle p-2">
                     <span className="text-[9px] text-slate-400 block uppercase font-bold">Spent</span>
@@ -700,8 +744,8 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                   </div>
                   <div className="velvet-card-subtle p-2">
                     <span className="text-[9px] text-slate-400 block uppercase font-bold">Left</span>
-                    <span className={`text-xs font-bold ${remaining < 0 ? 'text-[#FFB5A7]' : 'text-[#FBD8B3]'}`}>
-                      {formatINR(remaining)}
+                    <span className={`text-xs font-bold ${!hasBudget ? 'text-slate-500' : remaining < 0 ? 'text-[#FFB5A7]' : 'text-[#FBD8B3]'}`}>
+                      {hasBudget ? formatINR(remaining) : '—'}
                     </span>
                   </div>
                 </div>

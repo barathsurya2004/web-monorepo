@@ -104,3 +104,27 @@ export function calculateSafeDailySpend(
     daysRemaining
   };
 }
+
+/**
+ * Normalizes a cadence-specific budget amount into its monthly equivalent.
+ * - daily: 30x
+ * - weekly: 4x
+ * - biweekly/fortnightly: 2x
+ * - monthly: 1x
+ * - quarterly: /3
+ * - yearly/annual: /12
+ */
+export function normalizeBudgetToMonthly(
+  amount: number,
+  cadence?: string | null
+): number {
+  if (!amount || amount <= 0) return 0;
+  const norm = (cadence || 'monthly').toLowerCase().trim();
+
+  if (norm.startsWith('dai') || norm.startsWith('day')) return amount * 30;
+  if (norm.includes('biweek') || norm.includes('fortnight')) return amount * 2;
+  if (norm.startsWith('week')) return amount * 4;
+  if (norm.startsWith('quarter')) return amount / 3;
+  if (norm.startsWith('year') || norm.startsWith('annual')) return amount / 12;
+  return amount;
+}

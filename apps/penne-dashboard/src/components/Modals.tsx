@@ -877,7 +877,7 @@ export const NewCategoryModal: React.FC<NewCategoryModalProps> = ({
         />
 
         <Input
-          label="Monthly Target Budget (₹)"
+          label={`${cadence.charAt(0).toUpperCase() + cadence.slice(1)} Target Budget (₹)`}
           type="number"
           step="0.01"
           placeholder="e.g. 12000.00"
@@ -940,7 +940,8 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
   useEffect(() => {
     if (envelope && isOpen) {
       setCategoryName(envelope.name || '');
-      setBudgetAmount(e5ToAmount(envelope.target_amount_e5).toString());
+      const amt = e5ToAmount(envelope.target_amount_e5);
+      setBudgetAmount(amt > 0 ? amt.toString() : '');
       setCadence(envelope.cadence || 'monthly');
       setGroupId(envelope.envelope_group_id || '');
       setShowConfirmDelete(false);
@@ -950,8 +951,8 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!envelope) return;
-    const parsed = parseFloat(budgetAmount);
-    if (isNaN(parsed) || parsed <= 0) return;
+    const parsed = budgetAmount.trim() === '' ? 0 : parseFloat(budgetAmount);
+    if (isNaN(parsed) || parsed < 0) return;
 
     setLoading(true);
     try {
@@ -990,12 +991,13 @@ export const EditCategoryModal: React.FC<EditCategoryModalProps> = ({
         />
 
         <Input
-          label="Monthly Target Budget (₹)"
+          label={`${cadence.charAt(0).toUpperCase() + cadence.slice(1)} Target Budget (₹)`}
           type="number"
           step="0.01"
+          min="0"
+          placeholder="e.g. 5000"
           value={budgetAmount}
           onChange={(e) => setBudgetAmount(e.target.value)}
-          required
         />
 
         <Select
