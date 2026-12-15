@@ -9,8 +9,7 @@
  *
  * First-time Setup:
  * 1. Paste this script into Scriptable and tap Run (▶) inside the app.
- * 2. Enter your Apps Script Web App URL (/exec) and Access Key (API_KEY) when prompted.
- *    Both are stored securely in your iOS Keychain (never hardcoded in the script).
+ * 2. Enter your Access Key (API_KEY) when prompted — stored securely in iOS Keychain.
  * 3. Add a Small or Medium Scriptable widget to your Home Screen and select this script.
  *
  * Optional Widget Parameter (JSON):
@@ -22,7 +21,7 @@
 // ==========================================
 // CONFIG & KEYCHAIN KEYS
 // ==========================================
-const KEYCHAIN_URL_KEY = "PENNE_APPS_SCRIPT_URL";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwyg1XlUL6_hM60DO7iw8ptdU4GAKqkkpq8AL3kuvvXQdhyITLvGJGOBb5Ufc-MQdfK/exec";
 const KEYCHAIN_API_KEY = "PENNE_API_KEY";
 const CACHE_FILE = "penne_budget_widget_v3_cache.json";
 const REFRESH_MINUTES = 15;
@@ -80,28 +79,24 @@ function getKeychainValue(key) {
 
 async function resolveCredentials(paramObj) {
   if (paramObj.reset) {
-    try { Keychain.remove(KEYCHAIN_URL_KEY); } catch (_e) {}
     try { Keychain.remove(KEYCHAIN_API_KEY); } catch (_e) {}
   }
 
-  let url = paramObj.url || getKeychainValue(KEYCHAIN_URL_KEY);
+  const url = paramObj.url || APPS_SCRIPT_URL;
   let apiKey = paramObj.key || getKeychainValue(KEYCHAIN_API_KEY);
 
-  // Prompt interactively if running inside Scriptable app and credentials aren't saved yet
-  if ((!url || !apiKey) && !config.runsInWidget) {
+  // Prompt interactively if running inside Scriptable app and API key isn't saved yet
+  if (!apiKey && !config.runsInWidget) {
     const alert = new Alert();
     alert.title = "Penne Vault Setup";
-    alert.message = "Enter your Google Apps Script Web App URL (/exec) and Access Key. Saved securely in iOS Keychain.";
-    alert.addTextField("https://script.google.com/macros/s/.../exec", url || "");
-    alert.addSecureTextField("Access Key (API_KEY)", apiKey || "");
+    alert.message = "Enter your Penne Access Key (API_KEY). Saved securely in iOS Keychain.";
+    alert.addSecureTextField("Access Key (API_KEY)", "");
     alert.addAction("Save");
     alert.addCancelAction("Cancel");
 
     const idx = await alert.presentAlert();
     if (idx === 0) {
-      url = (alert.textFieldValue(0) || "").trim();
-      apiKey = (alert.textFieldValue(1) || "").trim();
-      if (url) Keychain.set(KEYCHAIN_URL_KEY, url);
+      apiKey = (alert.textFieldValue(0) || "").trim();
       if (apiKey) Keychain.set(KEYCHAIN_API_KEY, apiKey);
     }
   }
@@ -446,7 +441,7 @@ function createWidget(data, isMedium, dashboardUrl) {
     title.font = Font.heavySystemFont(11);
     title.textColor = new Color(THEME.peach);
     widget.addSpacer(6);
-    const msg = widget.addText("Open in Scriptable app and tap ▶ Run once to save your Apps Script URL & Access Key.");
+    const msg = widget.addText("Open in Scriptable app and tap ▶ Run once to save your Access Key.");
     msg.font = Font.mediumSystemFont(11);
     msg.textColor = new Color(THEME.white, ALPHA.secondary);
     return widget;

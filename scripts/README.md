@@ -24,10 +24,7 @@ Supports both **Small** (Hero Left-to-Spend + progress bar + IN/OUT pills) and *
 #### Setup Steps
 1. Open the **Scriptable** app on iPhone and tap `+` to create a new script.
 2. Paste the contents of `scripts/ios/budget_widget.js` and name it **`Penne Budget`**.
-3. Tap **▶ Run** once inside Scriptable:
-   - Enter your Apps Script Web App URL (`https://script.google.com/macros/s/.../exec`).
-   - Enter your Access Key (`API_KEY`).
-   - Both are stored securely in iOS Keychain (never hardcoded in the script).
+3. Tap **▶ Run** once inside Scriptable and enter your Access Key (`API_KEY`) when prompted (saved securely in iOS Keychain; the Apps Script URL is pre-configured).
 4. Long-press your iOS Home Screen → `+` → **Scriptable** → choose **Small** or **Medium** widget.
 5. Long-press the widget → **Edit Widget** → select **`Penne Budget`**.
 
