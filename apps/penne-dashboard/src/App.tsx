@@ -568,8 +568,32 @@ const AppInner: React.FC = () => {
     return <VaultLockScreen onUnlock={handleUnlock} />;
   }
 
+  const desktopNav: { id: NavTab; label: string; short: string }[] = [
+    { id: 'home', label: 'Overview', short: '01' },
+    { id: 'transactions', label: 'Transactions', short: '02' },
+    { id: 'budget', label: 'Budgets', short: '03' },
+    { id: 'wishlist', label: 'Savings & goals', short: '04' },
+    { id: 'insights', label: 'Insights', short: '05' },
+  ];
+
   return (
-    <div className="min-h-screen min-h-[100dvh] flex flex-col bg-[#1A1735] text-[#F5F3FF] w-full max-w-full overflow-x-clip">
+    <div className="min-h-screen min-h-[100dvh] flex flex-col bg-[#1A1735] text-[#F5F3FF] w-full max-w-full overflow-x-clip penne-shell">
+      <div className="desktop-layout">
+        <aside className="desktop-sidebar">
+          <div className="sidebar-brand"><span className="brand-mark">p.</span><span>penne<small>PERSONAL FINANCE</small></span></div>
+          <div className="sidebar-section-label">WORKSPACE</div>
+          <nav className="sidebar-nav" aria-label="Main navigation">
+            {desktopNav.map((item) => (
+              <button key={item.id} className={`sidebar-nav-item ${activeTab === item.id ? 'active' : ''}`} onClick={() => { setPreviousTab(item.id); setActiveTab(item.id); }}>
+                <span className="nav-index">{item.short}</span><span>{item.label}</span>{activeTab === item.id && <span className="nav-current" />}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-spacer" />
+          <div className="sidebar-private"><span className="private-mark">✳</span><span><b>Your money, your data.</b><small>Private by design. Synced to your sheet.</small></span></div>
+          <button className={`sidebar-account ${activeTab === 'account' ? 'active' : ''}`} onClick={handleOpenProfile}><span className="account-avatar">{(user?.name || 'B').slice(0,1).toUpperCase()}</span><span><b>{user?.name || 'Account'}</b><small>Settings & vault access</small></span><span className="account-arrow">↗</span></button>
+        </aside>
+        <div className="desktop-main">
       {/* Top Header */}
       <Header
         user={user}
@@ -724,6 +748,9 @@ const AppInner: React.FC = () => {
           />
         )}
       </main>
+
+        </div>
+      </div>
 
       {/* Mobile Fixed Bottom Navigation Bar + FAB */}
       <BottomTabBar
