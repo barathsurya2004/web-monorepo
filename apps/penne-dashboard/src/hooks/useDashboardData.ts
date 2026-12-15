@@ -32,13 +32,14 @@ export interface CreateTxnVariables {
 export function useDashboardData(isAuthenticated: boolean) {
   const queryClient = useQueryClient();
 
+  const SHEET_STALE_TIME = 1000 * 60 * 5; // 5 minutes fresh from cache
+
   const userQuery = useQuery({
     queryKey: QUERY_KEYS.user,
     queryFn: () => api.getUser(),
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   });
 
   const transactionsQuery = useQuery({
@@ -48,18 +49,18 @@ export function useDashboardData(isAuthenticated: boolean) {
       return Array.isArray(fresh) ? fresh : [];
     },
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const summaryQuery = useQuery({
     queryKey: QUERY_KEYS.dashboardSummary,
     queryFn: () => api.getDashboardSummary(),
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const categoriesQuery = useQuery({
@@ -69,9 +70,9 @@ export function useDashboardData(isAuthenticated: boolean) {
       return Array.isArray(data) ? data : [];
     },
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const envelopesQuery = useQuery({
@@ -81,9 +82,9 @@ export function useDashboardData(isAuthenticated: boolean) {
       return Array.isArray(data) ? data : [];
     },
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const groupsQuery = useQuery({
@@ -93,9 +94,9 @@ export function useDashboardData(isAuthenticated: boolean) {
       return Array.isArray(data) ? data : [];
     },
     enabled: isAuthenticated,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: SHEET_STALE_TIME,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const wishlistQuery = useQuery({
@@ -314,6 +315,7 @@ export function useDashboardData(isAuthenticated: boolean) {
     subscriptionsSummary: subscriptionsQuery.data || null,
     isLoadingSubscriptions: subscriptionsQuery.isLoading,
     refetchAll: async () => {
+      api.clearEnvelopeCache(true);
       await Promise.allSettled([
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.user, exact: true }),
         queryClient.refetchQueries({ queryKey: QUERY_KEYS.transactions, exact: true }),

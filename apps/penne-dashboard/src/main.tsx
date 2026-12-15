@@ -19,13 +19,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={persistOptions}
-      onSuccess={() => {
-        // Trigger background hard refetch after hydration from localStorage
-        // Defer by one tick so isRestoring becomes false and active queries refetch immediately
-        setTimeout(() => {
-          queryClient.refetchQueries({ type: 'active' });
-        }, 0);
-      }}
     >
       <App />
     </PersistQueryClientProvider>

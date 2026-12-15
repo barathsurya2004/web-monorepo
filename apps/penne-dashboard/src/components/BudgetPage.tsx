@@ -92,7 +92,7 @@ interface BudgetPageProps {
   isMockMode?: boolean;
   onRetryConnection?: () => void;
   onToggleMock?: () => void;
-  onOpenNewTxnModal: () => void;
+  onOpenNewTxnModal?: () => void;
   onOpenNewCategoryModal?: () => void;
   onSelectTxnForEdit?: (txn: Transaction) => void;
   onSelectEnvelopeForEdit?: (env: Envelope) => void;

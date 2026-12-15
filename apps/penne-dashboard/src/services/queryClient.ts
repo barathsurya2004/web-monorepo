@@ -6,10 +6,10 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days cached in memory and persisted
-      staleTime: 0, // Real-time freshness: queries are stale immediately so invalidation/mount/focus triggers background re-fetch
+      staleTime: 1000 * 60 * 5, // 5 minutes fresh — instant load from localStorage cache
       networkMode: 'offlineFirst',
       retry: 1,
-      refetchOnWindowFocus: true, // Auto-sync when switching back to tab or returning from background
+      refetchOnWindowFocus: false, // Avoid redundant Apps Script hits on tab switch
       refetchOnReconnect: true,
     },
     mutations: {
@@ -26,5 +26,5 @@ export const localStoragePersister = createSyncStoragePersister({
 export const persistOptions: Omit<PersistQueryClientOptions, 'queryClient'> = {
   persister: localStoragePersister,
   maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
-  buster: 'v1.0.0',
+  buster: 'v2.0.0-sheets',
 };

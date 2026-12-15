@@ -29,7 +29,7 @@ interface HomePageProps {
   isMockMode?: boolean;
   onRetryConnection?: () => void;
   onToggleMock?: () => void;
-  onOpenNewTxnModal: () => void;
+  onOpenNewTxnModal?: () => void;
   onOpenNewCategoryModal?: () => void;
   onSelectTxnForEdit?: (txn: Transaction) => void;
   onNavigateToTransactions?: () => void;
@@ -250,15 +250,17 @@ export const HomePage: React.FC<HomePageProps> = ({
               {formatINR(totalSpentAmount)}
             </div>
 
-            {/* Quick Split / Record Action Button */}
+            {/* Quick Split / Record Action Button (hidden in read-only mode) */}
             <div className="pt-3 flex items-center gap-2.5 flex-wrap">
-              <button
-                onClick={onOpenNewTxnModal}
-                className="px-4 py-2 rounded-xl bg-[#232044] hover:bg-[#2C2856] text-white font-bold text-xs shadow-md active:scale-95 transition-all duration-200 flex items-center gap-1.5 cursor-pointer hover:shadow-lg"
-              >
-                <span>Split / Record</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#FBD8B3]" />
-              </button>
+              {onOpenNewTxnModal && (
+                <button
+                  onClick={onOpenNewTxnModal}
+                  className="px-4 py-2 rounded-xl bg-[#232044] hover:bg-[#2C2856] text-white font-bold text-xs shadow-md active:scale-95 transition-all duration-200 flex items-center gap-1.5 cursor-pointer hover:shadow-lg"
+                >
+                  <span>Split / Record</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#FBD8B3]" />
+                </button>
+              )}
               <div
                 className="px-2.5 py-1 rounded-lg bg-indigo-950/10 text-[10px] font-mono text-indigo-950 font-semibold"
                 title={`${formatINR(Math.max(0, totalRemainingAmount))} left across ${monthlyDaysRemaining} day${monthlyDaysRemaining === 1 ? '' : 's'} remaining this month`}

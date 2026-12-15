@@ -30,7 +30,7 @@ interface TransactionsPageProps {
   isMockMode?: boolean;
   onRetryConnection?: () => void;
   onToggleMock?: () => void;
-  onOpenNewTxnModal: () => void;
+  onOpenNewTxnModal?: () => void;
   onSelectTxnForEdit?: (txn: Transaction) => void;
   onLoadMore?: () => void;
   hasMore?: boolean;
@@ -202,13 +202,15 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-slate-400">
               {filteredTxns.length} {filteredTxns.length === 1 ? 'entry' : 'entries'}
             </span>
-            <button
-              onClick={onOpenNewTxnModal}
-              className="px-2.5 py-1 rounded-full bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black text-[10px] font-mono flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
-            >
-              <Plus className="w-3 h-3 stroke-[3]" />
-              <span>New</span>
-            </button>
+            {onOpenNewTxnModal && (
+              <button
+                onClick={onOpenNewTxnModal}
+                className="px-2.5 py-1 rounded-full bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black text-[10px] font-mono flex items-center gap-1 shadow-sm active:scale-95 transition-all cursor-pointer"
+              >
+                <Plus className="w-3 h-3 stroke-[3]" />
+                <span>New</span>
+              </button>
+            )}
           </div>
         }
       />

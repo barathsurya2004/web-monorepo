@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Wallet, ArrowLeftRight, PieChart, Plus, ShoppingBag, LineChart } from 'lucide-react';
+import { Wallet, ArrowLeftRight, PieChart, Plus, LineChart } from 'lucide-react';
 
 export type NavTab = 'home' | 'transactions' | 'budget' | 'wishlist' | 'insights' | 'account';
 
 interface BottomTabBarProps {
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
-  onOpenNewTxnModal: () => void;
+  onOpenNewTxnModal?: () => void;
 }
 
 export const BottomTabBar: React.FC<BottomTabBarProps> = ({
@@ -77,30 +77,31 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
 
   return (
     <>
-      {/* Floating Action Button (FAB) - Record Expense with scroll-hide & rotate-reveal */}
-      <aside className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md pointer-events-none z-50">
-        <div className="flex justify-end px-5 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)]">
-          <button
-            onClick={onOpenNewTxnModal}
-            className={`pointer-events-auto w-14 h-14 rounded-full bg-gradient-to-tr from-[#FBD8B3] to-[#ffe2c4] text-[#1A1835] flex items-center justify-center shadow-[0_10px_25px_rgba(0,0,0,0.4),0_0_20px_rgba(251,216,179,0.35)] hover:shadow-[0_14px_30px_rgba(0,0,0,0.5),0_0_28px_rgba(251,216,179,0.5)] hover:scale-105 active:scale-95 border border-white/30 cursor-pointer group transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-              isFabVisible
-                ? 'opacity-100 scale-100 rotate-0 translate-y-0 pointer-events-auto'
-                : 'opacity-0 scale-50 -rotate-90 translate-y-8 pointer-events-none'
-            }`}
-            title="Record Expense"
-            aria-label="Record Expense"
-          >
-            <Plus className="w-6 h-6 stroke-[2.5] text-[#1A1835] transition-transform duration-300 group-hover:rotate-90" />
-          </button>
-        </div>
-      </aside>
+      {/* Floating Action Button (FAB) - Hidden in read-only mode */}
+      {onOpenNewTxnModal && (
+        <aside className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md pointer-events-none z-50">
+          <div className="flex justify-end px-5 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)]">
+            <button
+              onClick={onOpenNewTxnModal}
+              className={`pointer-events-auto w-14 h-14 rounded-full bg-gradient-to-tr from-[#FBD8B3] to-[#ffe2c4] text-[#1A1835] flex items-center justify-center shadow-[0_10px_25px_rgba(0,0,0,0.4),0_0_20px_rgba(251,216,179,0.35)] hover:shadow-[0_14px_30px_rgba(0,0,0,0.5),0_0_28px_rgba(251,216,179,0.5)] hover:scale-105 active:scale-95 border border-white/30 cursor-pointer group transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                isFabVisible
+                  ? 'opacity-100 scale-100 rotate-0 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 scale-50 -rotate-90 translate-y-8 pointer-events-none'
+              }`}
+              title="Record Expense"
+              aria-label="Record Expense"
+            >
+              <Plus className="w-6 h-6 stroke-[2.5] text-[#1A1835] transition-transform duration-300 group-hover:rotate-90" />
+            </button>
+          </div>
+        </aside>
+      )}
 
-      {/* Mobile Fixed Bottom Navigation Bar - All 5 tabs */}
+      {/* Mobile Fixed Bottom Navigation Bar - Active tabs (Wishlist paused until added to Sheet) */}
       <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md glass-dock px-2 pt-2 pb-[max(env(safe-area-inset-bottom,0px),0.75rem)] z-40 flex items-center justify-around select-none">
         {tab('home', <Wallet className="w-5 h-5" />, 'Overview')}
         {tab('transactions', <ArrowLeftRight className="w-5 h-5" />, 'Ledger')}
         {tab('budget', <PieChart className="w-5 h-5" />, 'Budgets')}
-        {tab('wishlist', <ShoppingBag className="w-5 h-5" />, 'Wishlist')}
         {tab('insights', <LineChart className="w-5 h-5" />, 'Insights')}
       </nav>
     </>

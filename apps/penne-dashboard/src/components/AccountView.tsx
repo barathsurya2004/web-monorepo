@@ -1,33 +1,27 @@
 import React, { useState, useMemo } from 'react';
-import { User, AuthSession, Transaction, DashboardSummary, e5ToAmount } from '@packages/types';
-import { Button, Badge } from '@packages/ui';
+import { User, Transaction, DashboardSummary, e5ToAmount } from '@packages/types';
 import {
-  Copy,
-  Check,
-  LogOut,
-  Clock,
-  Key,
-  Server,
+  FileSpreadsheet,
+  ExternalLink,
+  Lock,
   Wallet,
   TrendingUp,
   TrendingDown,
   CreditCard,
   Landmark,
-  Sparkles,
   ArrowLeft
 } from 'lucide-react';
+import { Button } from '@packages/ui';
 import { UserProfileSkeleton } from './Skeleton';
 import { PageTagHeader } from './PageTagHeader';
 
 interface AccountViewProps {
   user: User | null;
-  authToken: string | null;
   transactions?: Transaction[];
   dashboardSummary?: DashboardSummary | null;
-  isMockMode: boolean;
-  recentSessions: AuthSession[];
-  onToggleMock: () => void;
-  onLogout: () => void;
+  sheetUrl?: string;
+  spreadsheetName?: string;
+  onLockVault?: () => void;
   isLoadingUser?: boolean;
   isLoadingTransactions?: boolean;
   isLoadingSummary?: boolean;
@@ -40,19 +34,14 @@ const formatINR = (val: number) => {
 
 export const AccountView: React.FC<AccountViewProps> = ({
   user,
-  authToken,
   transactions = [],
   dashboardSummary,
-  isMockMode,
-  recentSessions,
-  onToggleMock,
-  onLogout,
+  sheetUrl,
+  spreadsheetName = 'Bank Transactions Tracker',
+  onLockVault,
   isLoadingUser,
-  isLoadingTransactions,
-  isLoadingSummary,
   onBack
 }) => {
-  const [copied, setCopied] = useState(false);
 
   // Local storage state for spending limits
   const [cardLimit, setCardLimit] = useState<number>(() => {
@@ -100,15 +89,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
     localStorage.setItem('penne_limit_bank_account', String(clamped));
   };
 
-  const handleCopyToken = () => {
-    if (authToken) {
-      navigator.clipboard?.writeText?.(authToken);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  const userName = user?.name || 'Barath Surya';
+  const userName = user?.name || 'Barath';
   const firstLetter = userName.charAt(0).toUpperCase();
 
   // Live balances: derive from dashboardSummary if provided, or compute from transactions
@@ -228,10 +209,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
               {userName} <span className="text-slate-400 font-normal text-xs">• Principal User</span>
             </h2>
             <p className="text-[11px] sm:text-xs font-mono text-slate-400 truncate mt-0.5">
-              UUID: {user?.uuid || '88a62c21-penne-core'}
+              Source: {spreadsheetName}
             </p>
             <span className="inline-flex items-center mt-2 px-2.5 py-0.5 rounded-full bg-[#FBD8B3]/15 text-[#FBD8B3] text-[9px] font-mono font-bold border border-[#FBD8B3]/30 tracking-wider">
-              ACTIVE AUTH SESSION
+              SINGLE USER • READ-ONLY
             </span>
           </div>
         </div>
@@ -486,94 +467,48 @@ export const AccountView: React.FC<AccountViewProps> = ({
         </div>
       </div>
 
-      {/* Connection & Backend Dispatch Rail */}
+      {/* Google Sheets Data Source */}
       <div className="velvet-card p-4 space-y-3 shadow-xl">
         <div className="flex items-center gap-2 text-xs font-bold text-white uppercase tracking-wider font-mono">
-          <Server className="w-3.5 h-3.5 text-[#FBD8B3]" />
-          <span>Backend Connection Rail</span>
+          <FileSpreadsheet className="w-3.5 h-3.5 text-[#FBD8B3]" />
+          <span>Google Sheets Database</span>
         </div>
-        <div className="p-3 bg-[#232044] rounded-2xl border border-white/5 flex items-center justify-between text-xs">
+        <div className="p-3 bg-[#232044] rounded-2xl border border-white/5 flex items-center justify-between text-xs gap-2">
           <div className="min-w-0 pr-2">
             <p className="font-semibold text-slate-200 truncate">
-              {!isMockMode ? 'Live Go Server' : 'In-Memory Demo Mode'}
+              {spreadsheetName}
             </p>
             <p className="text-[10px] font-mono text-slate-400 truncate">
-              {!isMockMode ? 'http://localhost:8080/api' : 'Local browser simulated store'}
+              Read-only via Apps Script • Edit entries in Google Sheets
             </p>
           </div>
-          <button
-            onClick={onToggleMock}
-            className="px-3.5 py-1.5 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black font-mono text-[11px] shadow-sm hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0"
-          >
-            {!isMockMode ? 'Use Demo' : 'Go Live'}
-          </button>
-        </div>
-      </div>
-
-      {/* Session Token Drawer */}
-      {authToken && (
-        <div className="velvet-card p-4 space-y-2 shadow-xl">
-          <div className="flex items-center gap-2 text-xs font-bold text-white uppercase tracking-wider font-mono">
-            <Key className="w-3.5 h-3.5 text-[#FBD8B3]" />
-            <span>Bearer Authorization Token</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              readOnly
-              value={authToken}
-              className="flex-1 px-3 py-2 bg-[#232044] border border-white/10 rounded-xl text-xs font-mono text-slate-300 overflow-hidden text-ellipsis select-all"
-            />
-            <button
-              onClick={handleCopyToken}
-              className="px-3.5 py-2 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-mono text-xs font-bold flex items-center gap-1 active:scale-95 transition-all cursor-pointer shrink-0"
+          {sheetUrl && (
+            <a
+              href={sheetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-1.5 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black font-mono text-[11px] shadow-sm hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0 inline-flex items-center gap-1"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#1A1835]" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
+              <span>Open</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
-      )}
-
-      {/* Cached Local Sessions */}
-      {recentSessions.length > 0 && (
-        <div className="velvet-card p-4 space-y-3 shadow-xl">
-          <h3 className="text-xs font-bold text-white flex items-center gap-2 uppercase tracking-wider font-mono">
-            <Clock className="w-3.5 h-3.5 text-[#FBD8B3]" /> Cached Local Sessions ({recentSessions.length})
-          </h3>
-          <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-            {recentSessions.map((session) => (
-              <div
-                key={session.token}
-                className="bg-[#232044] border border-white/5 rounded-2xl p-2.5 flex items-center justify-between text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-white truncate">{session.name}</p>
-                  <p className="font-mono text-[10px] text-slate-400 truncate max-w-[180px]">
-                    {session.token}
-                  </p>
-                </div>
-                <Badge variant="sage" className="text-[10px]">
-                  Cached
-                </Badge>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Sign Out Button */}
-      <div className="pt-2">
-        <Button
-          variant="danger"
-          size="lg"
-          onClick={onLogout}
-          className="w-full gap-2 font-black shadow-lg font-mono text-xs cursor-pointer py-3 hover:scale-[1.01] active:scale-98 transition-all"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out of Account</span>
-        </Button>
       </div>
+      {/* Lock Vault Button */}
+      {onLockVault && (
+        <div className="pt-2">
+          <Button
+            variant="danger"
+            size="lg"
+            onClick={onLockVault}
+            className="w-full gap-2 font-black shadow-lg font-mono text-xs cursor-pointer py-3 hover:scale-[1.01] active:scale-98 transition-all"
+          >
+            <Lock className="w-4 h-4" />
+            <span>Lock Vault & Clear Device Key</span>
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

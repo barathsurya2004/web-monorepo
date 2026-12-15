@@ -5,12 +5,8 @@ import { UserHeaderSkeleton } from './Skeleton';
 
 interface HeaderProps {
   user: User | null;
-  authToken: string | null;
-  isMockMode: boolean;
-  onToggleMock: () => void;
+  sheetUrl?: string;
   onRefresh?: () => void;
-  onLogout: () => void;
-  onOpenNewTxn?: () => void;
   isLoadingUser?: boolean;
   isLoadingAny?: boolean;
   isFetching?: boolean;
@@ -20,8 +16,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   user,
-  isMockMode,
-  onToggleMock,
+  sheetUrl,
   onRefresh,
   isLoadingUser,
   isLoadingAny,
@@ -75,14 +70,14 @@ export const Header: React.FC<HeaderProps> = ({
           {syncStatus === 'syncing' ? (
             <div className="animate-sync-pill flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1735]/95 backdrop-blur-md border border-[#FBD8B3]/40 shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-[11px] font-mono text-[#FBD8B3]">
               <RefreshCw className="w-3 h-3 animate-spin text-[#FBD8B3]" />
-              <span className="font-semibold tracking-wide">Syncing backend...</span>
+              <span className="font-semibold tracking-wide">Syncing Google Sheet...</span>
             </div>
           ) : (
             <div className="animate-bump flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#132A22]/95 backdrop-blur-md border border-[#A8E6CF]/50 shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-[11px] font-mono text-[#A8E6CF]">
               <span className="w-3.5 h-3.5 rounded-full bg-[#A8E6CF]/20 flex items-center justify-center">
                 <Check className="w-2.5 h-2.5 text-[#A8E6CF]" />
               </span>
-              <span className="font-semibold tracking-wide">Synced with backend</span>
+              <span className="font-semibold tracking-wide">Synced with Sheet</span>
             </div>
           )}
         </aside>
@@ -100,21 +95,19 @@ export const Header: React.FC<HeaderProps> = ({
             </h1>
           </div>
 
-          {/* Right: Live/Demo Status Pill, Refresh Button & User Avatar */}
+          {/* Right: Google Sheets Status Pill, Refresh Button & User Avatar */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Server Mode Toggle Pill */}
-            <button
-              onClick={onToggleMock}
-              className={`h-9 px-3 rounded-full text-[11px] font-mono font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 border cursor-pointer hover:scale-105 active:scale-95 shrink-0 ${
-                !isMockMode
-                  ? 'bg-[#FBD8B3] text-[#1A1835] border-[#FBD8B3] shadow-[0_0_14px_rgba(251,216,179,0.35)]'
-                  : 'bg-[#232044] text-slate-300 border-white/10 hover:border-white/20'
-              }`}
-              title="Toggle API Server Mode"
+            {/* Read-Only Google Sheet Link Pill */}
+            <a
+              href={sheetUrl || '#'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-9 px-3 rounded-full text-[11px] font-mono font-bold inline-flex items-center justify-center gap-1.5 transition-all duration-200 border cursor-pointer hover:scale-105 active:scale-95 shrink-0 bg-[#FBD8B3] text-[#1A1835] border-[#FBD8B3] shadow-[0_0_14px_rgba(251,216,179,0.35)]"
+              title="Open Google Sheets Tracker (Read-Only Dashboard)"
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${!isMockMode ? 'bg-[#1A1835]' : 'bg-[#FBD8B3] animate-pulse'}`}></span>
-              <span>{!isMockMode ? 'Live' : 'Demo'}</span>
-            </button>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#1A1835]"></span>
+              <span>Sheet</span>
+            </a>
 
             {/* Data Rehydrate / Refresh Button */}
             {onRefresh && (
@@ -130,10 +123,10 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
                 title={
                   syncStatus === 'syncing'
-                    ? 'Syncing data with backend...'
+                    ? 'Syncing data with Google Sheet...'
                     : syncStatus === 'synced'
-                    ? 'Synced with backend'
-                    : 'Rehydrate balances'
+                    ? 'Synced with Google Sheet'
+                    : 'Refresh from Google Sheet'
                 }
                 aria-label="Refresh Data"
               >
