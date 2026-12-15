@@ -131,11 +131,6 @@ export const NewTxnModal: React.FC<NewTxnModalProps> = ({
               className="w-full pl-9 pr-4 py-3 bg-[#232044] border border-white/10 rounded-2xl text-2xl font-mono font-black text-white focus:outline-none focus:border-[#FBD8B3]"
             />
           </div>
-          {parsedAmt > 0 && (
-            <span className="text-[10px] font-mono text-[#FBD8B3] mt-1 block">
-              Calculated E5: {amountToE5(parsedAmt).toLocaleString()} E5 units
-            </span>
-          )}
         </div>
 
         {/* Envelope Selector */}
@@ -168,22 +163,26 @@ export const NewTxnModal: React.FC<NewTxnModalProps> = ({
           </label>
           <div className="grid grid-cols-2 gap-2">
             {[
-              { id: 'bank_card', label: 'Obsidian CC' },
-              { id: 'bank_account', label: 'Primary Bank (ACH)' }
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setPaymentMethod(m.id)}
-                className={`p-3 rounded-2xl border text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMethod === m.id
-                    ? 'bg-[#FBD8B3] text-[#1A1835] font-black border-[#FBD8B3] shadow-sm'
-                    : 'bg-[#232044] border-white/5 text-slate-400 hover:text-white'
-                }`}
-              >
-                <span>{m.label}</span>
-              </button>
-            ))}
+              { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard },
+              { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark }
+            ].map((m) => {
+              const Icon = m.icon;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPaymentMethod(m.id)}
+                  className={`p-3 rounded-2xl border text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                    paymentMethod === m.id
+                      ? 'bg-[#FBD8B3] text-[#1A1835] font-black border-[#FBD8B3] shadow-sm'
+                      : 'bg-[#232044] border-white/5 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{m.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -394,22 +393,26 @@ export const EditTxnModal: React.FC<EditTxnModalProps> = ({
             </label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: 'bank_card', label: 'Obsidian CC' },
-                { id: 'bank_account', label: 'Primary Bank (ACH)' }
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.id)}
-                  className={`p-3 rounded-2xl border text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                    paymentMethod === m.id
-                      ? 'bg-[#FBD8B3] text-[#1A1835] font-black border-[#FBD8B3] shadow-sm'
-                      : 'bg-[#232044] border-white/5 text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <span>{m.label}</span>
-                </button>
-              ))}
+                { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard },
+                { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark }
+              ].map((m) => {
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(m.id)}
+                    className={`p-3 rounded-2xl border text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                      paymentMethod === m.id
+                        ? 'bg-[#FBD8B3] text-[#1A1835] font-black border-[#FBD8B3] shadow-sm'
+                        : 'bg-[#232044] border-white/5 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{m.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -681,8 +684,8 @@ export const WishlistTxnModal: React.FC<WishlistTxnModalProps> = ({
             </label>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: 'bank_account', label: 'Primary Bank (UPI/BA)', icon: Landmark },
-                { id: 'bank_card', label: 'Obsidian CC', icon: CreditCard }
+                { id: 'bank_account', label: 'Zap UPI / Bank', icon: Landmark },
+                { id: 'bank_card', label: 'Tap & Swipe (CC)', icon: CreditCard }
               ].map((m) => {
                 const Icon = m.icon;
                 const active = paymentMethod === m.id;
@@ -1374,11 +1377,10 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               className="w-full pl-9 pr-4 py-2.5 sm:py-3 bg-[#232044] border border-white/10 rounded-2xl text-xl sm:text-2xl font-mono font-black text-white placeholder-slate-500 focus:outline-none focus:border-[#FBD8B3] focus:ring-2 focus:ring-[#FBD8B3]/20 min-h-[46px] shadow-inner"
             />
           </div>
-          {parsedAmt > 0 && (
-            <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 mt-1 px-1">
-              <span>Equivalent E5: {amountToE5(parsedAmt).toLocaleString()}</span>
+          {parsedAmt > 0 && (billingCycle === 'monthly' || billingCycle === 'yearly') && (
+            <div className="flex items-center justify-end text-[10px] font-mono text-slate-400 mt-1 px-1">
               <span className="text-[#FBD8B3] font-bold">
-                {billingCycle === 'monthly' ? `~₹${(parsedAmt * 12).toLocaleString()}/yr` : billingCycle === 'yearly' ? `~₹${Math.round(parsedAmt / 12).toLocaleString()}/mo` : ''}
+                {billingCycle === 'monthly' ? `~₹${(parsedAmt * 12).toLocaleString('en-IN')}/yr` : `~₹${Math.round(parsedAmt / 12).toLocaleString('en-IN')}/mo`}
               </span>
             </div>
           )}
@@ -1426,8 +1428,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
               options={[
-                { value: 'bank_card', label: 'Debit / Credit Card' },
-                { value: 'bank_account', label: 'Bank Auto-Debit / ECS' },
+                { value: 'bank_card', label: 'Tap & Swipe (CC)' },
+                { value: 'bank_account', label: 'Zap UPI / Bank' },
                 { value: 'upi', label: 'UPI AutoPay' },
               ]}
             />

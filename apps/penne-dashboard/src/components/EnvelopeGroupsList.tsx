@@ -21,7 +21,7 @@ export const EnvelopeGroupsList: React.FC<EnvelopeGroupsListProps> = ({
   onOpenQuickAllocate
 }) => {
   return (
-    <div className="max-w-md mx-auto px-4 py-6 space-y-5 animate-fadeIn pb-28 w-full max-w-full overflow-x-hidden">
+    <div className="max-w-md mx-auto px-4 py-6 space-y-5 animate-fadeIn pb-28 w-full max-w-full overflow-x-clip">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-black text-[#F4F1DE]">Budget Pools & Envelopes</h2>
@@ -29,12 +29,12 @@ export const EnvelopeGroupsList: React.FC<EnvelopeGroupsListProps> = ({
         </div>
       </div>
 
-      <div className="space-y-4 w-full max-w-full overflow-x-hidden">
+      <div className="space-y-4 w-full max-w-full overflow-x-clip">
         {groups.map((group) => {
           const groupEnvelopes = envelopes.filter((e) => e.envelope_group_id === group.id);
 
           return (
-            <Card key={group.id} className="p-4 sm:p-5 space-y-4 w-full max-w-full overflow-x-hidden">
+            <Card key={group.id} className="p-4 sm:p-5 space-y-4 w-full max-w-full overflow-x-clip">
               {/* Group Header */}
               <div className="flex items-center justify-between pb-3 border-b border-[#342F2C] gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -73,7 +73,7 @@ export const EnvelopeGroupsList: React.FC<EnvelopeGroupsListProps> = ({
                   No envelopes in this pool.
                 </div>
               ) : (
-                <div className="space-y-3 w-full max-w-full overflow-x-hidden">
+                <div className="space-y-3 w-full max-w-full overflow-x-clip">
                   {groupEnvelopes.map((env) => {
                     const alloc = allocations.find((a) => a.envelope_id === env.id);
                     const allocatedE5 = alloc ? alloc.allocated_amount_e5 : (env.target_amount_e5 || 0);
@@ -94,7 +94,7 @@ export const EnvelopeGroupsList: React.FC<EnvelopeGroupsListProps> = ({
                     return (
                       <div
                         key={env.id}
-                        className="bg-[#1A1715] border border-[#342F2C] rounded-2xl p-3.5 space-y-3 w-full max-w-full overflow-x-hidden min-w-0"
+                        className="bg-[#1A1715] border border-[#342F2C] rounded-2xl p-3.5 space-y-3 w-full max-w-full overflow-x-clip min-w-0"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="space-y-0.5 min-w-0">

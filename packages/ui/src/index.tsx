@@ -235,38 +235,62 @@ export const StatCard: React.FC<StatCardProps> = ({
   );
 };
 
+// Reference-counted body scroll lock so nested modals don't unlock prematurely
+let openModalLockCount = 0;
+let previousBodyOverflow = '';
+
+const lockBodyScroll = () => {
+  if (typeof document === 'undefined') return;
+  if (openModalLockCount === 0) {
+    previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  openModalLockCount += 1;
+};
+
+const unlockBodyScroll = () => {
+  if (typeof document === 'undefined') return;
+  openModalLockCount = Math.max(0, openModalLockCount - 1);
+  if (openModalLockCount === 0) {
+    document.body.style.overflow = previousBodyOverflow;
+  }
+};
+
 // Modal Component
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  subtitle?: string;
+  headerLeft?: React.ReactNode;
+  footer?: React.ReactNode;
+  size?: 'sm' | 'md';
   children: React.ReactNode;
 }
 
-export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
+export const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  title,
+  subtitle,
+  headerLeft,
+  footer,
+  size = 'md',
+  children,
+}) => {
   const [mounted, setMounted] = React.useState(false);
 
   React.useEffect(() => {
     setMounted(true);
   }, []);
 
+  // Lock background page scroll while modal is open
   React.useEffect(() => {
-    if (isOpen) {
-      // Prevent automatic input focus and mobile virtual keyboard popup when modal opens
-      const blurActive = () => {
-        if (
-          document.activeElement instanceof HTMLElement &&
-          (document.activeElement.tagName === 'INPUT' ||
-            document.activeElement.tagName === 'TEXTAREA' ||
-            document.activeElement.tagName === 'SELECT')
-        ) {
-          document.activeElement.blur();
-        }
-      };
-      blurActive();
-      const raf = requestAnimationFrame(blurActive);
-      return () => cancelAnimationFrame(raf);
-    }
+    if (!isOpen) return;
+    lockBodyScroll();
+    return () => {
+      unlockBodyScroll();
+    };
   }, [isOpen]);
 
   // Handle Escape key to close modal
@@ -283,25 +307,60 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
 
   if (!isOpen) return null;
 
+  const maxWidthClass = size === 'sm' ? 'max-w-sm' : 'max-w-md';
+
   const modalNode = (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       onClick={onClose}
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md animate-fadeIn pt-[max(env(safe-area-inset-top,0px),1rem)] pb-0 sm:pb-4"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md animate-fadeIn pt-[max(env(safe-area-inset-top,0px),1rem)]"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-[#2C2856] border border-white/15 rounded-t-3xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden transform transition-all max-h-[88dvh] flex flex-col"
+        className={`bg-[#27234D] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl w-full ${maxWidthClass} shadow-[0_24px_60px_rgba(0,0,0,0.65)] overflow-hidden max-h-[90dvh] flex flex-col animate-sheet-up`}
       >
-        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/10 bg-[#232044] shrink-0">
-          <h3 className="text-base sm:text-lg font-extrabold text-white">{title}</h3>
+        {/* Mobile bottom-sheet pull indicator */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 bg-[#211E42] shrink-0">
+          <div className="w-10 h-1 rounded-full bg-white/20" />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-3.5 sm:py-4 border-b border-white/10 bg-[#211E42] shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {headerLeft && <div className="shrink-0">{headerLeft}</div>}
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-extrabold text-white truncate leading-tight">
+                {title}
+              </h3>
+              {subtitle && (
+                <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">{subtitle}</p>
+              )}
+            </div>
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-2 rounded-xl hover:bg-white/5 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center cursor-pointer font-bold"
+            aria-label="Close modal"
+            className="text-slate-400 hover:text-white p-2 rounded-xl hover:bg-white/10 active:scale-95 transition-all min-h-[40px] min-w-[40px] flex items-center justify-center cursor-pointer font-bold shrink-0"
           >
             ✕
           </button>
         </div>
-        <div className="p-5 sm:p-6 overflow-y-auto pb-[max(env(safe-area-inset-bottom,0px),2rem)]">{children}</div>
+
+        <div
+          className={`p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 ${
+            footer ? 'pb-5' : 'pb-[max(env(safe-area-inset-bottom,0px),1.75rem)] sm:pb-6'
+          }`}
+        >
+          {children}
+        </div>
+
+        {footer && (
+          <div className="px-5 sm:px-6 pt-3.5 pb-[max(env(safe-area-inset-bottom,0px),1.25rem)] sm:pb-4 border-t border-white/10 bg-[#211E42]/90 shrink-0">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

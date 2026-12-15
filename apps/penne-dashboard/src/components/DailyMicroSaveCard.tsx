@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { DailyMicroSaveState, SavingsSummary } from '@packages/types';
 import { savingsApi, WishlistForecastSummary } from '../services/api';
 import { QUERY_KEYS } from '../hooks/useDashboardData';
+import { useToast } from './AlertBanner';
 import { Flame, PiggyBank, CheckCircle2, Sparkles, Loader2, History } from 'lucide-react';
 
 interface DailyMicroSaveCardProps {
@@ -19,6 +20,7 @@ export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
   wishlistForecast,
 }) => {
   const queryClient = useQueryClient();
+  const { addToast } = useToast();
   const [destType, setDestType] = useState<'savings' | 'wishlist'>('savings');
   const [selectedId, setSelectedId] = useState<string>('');
   const [claiming, setClaiming] = useState<boolean>(false);
@@ -76,6 +78,23 @@ export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
         note: `${targetLabel} (${targetDate})`,
       });
       await invalidateAfterClaim();
+      const targetName =
+        finalDestType === 'wishlist'
+          ? activeWishlist.find((w) => w.item_id === effectiveDestId)?.item_title || 'Wishlist'
+          : pots.find((p) => p.id === effectiveDestId)?.name || 'Savings Vault';
+      addToast({
+        type: 'success',
+        statusCode: 'SAVED',
+        title: `Locked ${formatINR(targetAmt)}!`,
+        message: `Banked into ${targetName} (${isYesterday ? 'Yesterday catch-up' : 'Daily Micro-Save'})`,
+      });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        statusCode: 'ERR',
+        title: 'Micro-Save Failed',
+        message: err?.message || 'Could not lock micro-save right now.',
+      });
     } finally {
       if (isYesterday) setClaimingYesterday(false);
       else setClaiming(false);
@@ -132,72 +151,75 @@ export const DailyMicroSaveCard: React.FC<DailyMicroSaveCardProps> = ({
         </span>
       </div>
 
-      {/* Destination Type Switcher + Target Dropdown */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center p-0.5 rounded-xl bg-[#1A1835] border border-white/10 shrink-0 text-[10px] font-mono">
-          <button
-            type="button"
-            onClick={() => {
-              setDestType('savings');
-              setSelectedId('');
-            }}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-              destType === 'savings' ? 'bg-[#A8E6CF] text-[#1A1835]' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Savings
-          </button>
-          <button
-            type="button"
-            disabled={activeWishlist.length === 0}
-            onClick={() => {
-              setDestType('wishlist');
-              setSelectedId('');
-            }}
-            className={`px-2.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer disabled:opacity-40 ${
-              destType === 'wishlist' ? 'bg-[#C8B6FF] text-[#1A1835]' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Wishlist
-          </button>
-        </div>
+      {/* Destination Type Switcher + Target Dropdown + Full-width CTA */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center p-0.5 rounded-xl bg-[#1A1835] border border-white/10 shrink-0 text-[10px] font-mono">
+            <button
+              type="button"
+              onClick={() => {
+                setDestType('savings');
+                setSelectedId('');
+              }}
+              className={`px-2.5 py-2 rounded-lg font-bold transition-all cursor-pointer ${
+                destType === 'savings' ? 'bg-[#A8E6CF] text-[#1A1835]' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Savings
+            </button>
+            <button
+              type="button"
+              disabled={activeWishlist.length === 0}
+              onClick={() => {
+                setDestType('wishlist');
+                setSelectedId('');
+              }}
+              className={`px-2.5 py-2 rounded-lg font-bold transition-all cursor-pointer disabled:opacity-40 ${
+                destType === 'wishlist' ? 'bg-[#C8B6FF] text-[#1A1835]' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Wishlist
+            </button>
+          </div>
 
-        <select
-          value={effectiveDestId}
-          onChange={(e) => setSelectedId(e.target.value)}
-          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-mono text-slate-200 focus:outline-none focus:border-[#FBD8B3]"
-        >
-          {destType === 'savings' ? (
-            pots.length > 0 ? (
-              pots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({formatINR(p.current_balance_inr)})
+          <select
+            value={effectiveDestId}
+            onChange={(e) => setSelectedId(e.target.value)}
+            aria-label="Micro-save destination"
+            className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs font-mono text-slate-200 focus:outline-none focus:border-[#FBD8B3] min-h-[38px]"
+          >
+            {destType === 'savings' ? (
+              pots.length > 0 ? (
+                pots.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({formatINR(p.current_balance_inr)})
+                  </option>
+                ))
+              ) : (
+                <option value="">Emergency Fund (Auto-create)</option>
+              )
+            ) : (
+              activeWishlist.map((w) => (
+                <option key={w.item_id} value={w.item_id}>
+                  {w.item_title} ({w.progress_percentage}%)
                 </option>
               ))
-            ) : (
-              <option value="">Emergency Fund (Auto-create)</option>
-            )
-          ) : (
-            activeWishlist.map((w) => (
-              <option key={w.item_id} value={w.item_id}>
-                {w.item_title} ({w.progress_percentage}%)
-              </option>
-            ))
-          )}
-        </select>
+            )}
+          </select>
+        </div>
 
         <button
           type="button"
           disabled={claiming}
           onClick={() => handleClaim(false)}
-          className="px-3.5 py-1.5 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black font-mono text-xs shadow-sm active:scale-95 transition-all flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+          className="w-full py-2.5 px-4 rounded-xl bg-[#FBD8B3] hover:bg-[#f7c495] text-[#1A1835] font-black font-mono text-xs shadow-sm active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 min-h-[42px]"
         >
           {claiming ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
             <Sparkles className="w-3.5 h-3.5" />
           )}
-          <span>Lock {formatINR(microSave.suggested_amount_inr)}</span>
+          <span>Lock {formatINR(microSave.suggested_amount_inr)} Today</span>
         </button>
       </div>
 

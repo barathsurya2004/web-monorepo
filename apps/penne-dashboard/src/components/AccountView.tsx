@@ -282,7 +282,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   }, [dashboardSummary, safeTxns, cardLimit, bankLimit]);
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-28 overflow-x-hidden">
+    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip">
       {/* Top Tag Header */}
       <PageTagHeader
         title="Settings & Vault"
@@ -416,12 +416,12 @@ export const AccountView: React.FC<AccountViewProps> = ({
             Payment Rails Breakdown
           </span>
 
-          {/* Obsidian Card Rail */}
+          {/* Tap & Swipe Card Rail */}
           <div className="bg-[#1A1835] p-3 rounded-xl border border-white/5 space-y-2">
             <div className="flex justify-between items-center text-xs">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-3.5 h-3.5 text-[#FBD8B3]" />
-                <span className="font-semibold text-slate-200">Obsidian CC Rail</span>
+                <span className="font-semibold text-slate-200">Tap &amp; Swipe (CC)</span>
               </div>
               <span className="text-[#FBD8B3] font-bold">
                 {formatINR(cardAvailableAmt)} available
@@ -445,12 +445,12 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </div>
           </div>
 
-          {/* Primary Bank Vault Rail */}
+          {/* Zap UPI / Bank Rail */}
           <div className="bg-[#1A1835] p-3 rounded-xl border border-white/5 space-y-2">
             <div className="flex justify-between items-center text-xs">
               <div className="flex items-center gap-2">
                 <Landmark className="w-3.5 h-3.5 text-[#A7D7F9]" />
-                <span className="font-semibold text-slate-200">Primary Bank Vault</span>
+                <span className="font-semibold text-slate-200">Zap UPI / Bank</span>
               </div>
               <span className="text-[#A7D7F9] font-bold">
                 {formatINR(bankAvailableAmt)} available
@@ -488,7 +488,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         {/* Card Limit Slider & Type-in (0 - 50k) */}
         <div className="space-y-2">
           <div className="flex justify-between items-center text-xs font-mono">
-            <span className="text-slate-300">Obsidian CC Limit</span>
+            <span className="text-slate-300">Tap &amp; Swipe (CC) Limit</span>
             <div className="flex items-center gap-1 bg-[#1A1835] border border-white/10 focus-within:border-[#FBD8B3] rounded-lg px-2 py-0.5 transition-colors">
               <span className="text-[11px] font-mono text-slate-400">₹</span>
               <input
@@ -509,7 +509,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 onBlur={handleCardInputBlur}
                 className="w-16 bg-transparent text-right font-mono font-bold text-xs text-[#FBD8B3] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 placeholder="0"
-                aria-label="Obsidian CC Limit input"
+                aria-label="Tap & Swipe CC Limit input"
               />
             </div>
           </div>
@@ -532,7 +532,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         {/* Bank Limit Slider & Type-in (0 - 20k) */}
         <div className="space-y-2 pt-2 border-t border-white/5">
           <div className="flex justify-between items-center text-xs font-mono">
-            <span className="text-slate-300">Primary Bank Vault Limit</span>
+            <span className="text-slate-300">Zap UPI / Bank Limit</span>
             <div className="flex items-center gap-1 bg-[#1A1835] border border-white/10 focus-within:border-[#A7D7F9] rounded-lg px-2 py-0.5 transition-colors">
               <span className="text-[11px] font-mono text-slate-400">₹</span>
               <input
@@ -554,7 +554,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 onBlur={handleBankInputBlur}
                 className="w-16 bg-transparent text-right font-mono font-bold text-xs text-[#A7D7F9] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 placeholder="0"
-                aria-label="Primary Bank Vault Limit input"
+                aria-label="Zap UPI / Bank Limit input"
               />
             </div>
           </div>

@@ -62,6 +62,8 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
     const isActive = activeTab === id;
     return (
       <button
+        type="button"
+        aria-current={isActive ? 'page' : undefined}
         onClick={() => onTabChange(id)}
         className={`flex-1 flex flex-col items-center gap-1 py-1.5 px-1 rounded-2xl transition-all duration-200 cursor-pointer active:scale-90 ${
           isActive ? 'text-[#FBD8B3] font-bold' : 'text-slate-400 hover:text-slate-200'
@@ -75,13 +77,16 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
     );
   };
 
+  const showFab = Boolean(onOpenNewTxnModal) && activeTab !== 'account';
+
   return (
     <>
-      {/* Floating Action Button (FAB) - Hidden in read-only mode */}
-      {onOpenNewTxnModal && (
+      {/* Floating Action Button (FAB) - Hidden on Account tab or read-only mode */}
+      {showFab && (
         <aside className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md pointer-events-none z-50">
-          <div className="flex justify-end px-5 pb-[calc(env(safe-area-inset-bottom,0px)+6.75rem)]">
+          <div className="flex justify-end px-5 pb-[calc(env(safe-area-inset-bottom,0px)+6.5rem)]">
             <button
+              type="button"
               onClick={onOpenNewTxnModal}
               className={`pointer-events-auto w-14 h-14 rounded-full bg-gradient-to-tr from-[#FBD8B3] to-[#ffe2c4] text-[#1A1835] flex items-center justify-center shadow-[0_10px_25px_rgba(0,0,0,0.4),0_0_20px_rgba(251,216,179,0.35)] hover:shadow-[0_14px_30px_rgba(0,0,0,0.5),0_0_28px_rgba(251,216,179,0.5)] hover:scale-105 active:scale-95 border border-white/30 cursor-pointer group transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
                 isFabVisible

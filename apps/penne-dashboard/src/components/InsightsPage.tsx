@@ -166,7 +166,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
       : 0;
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-hidden">
+    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip">
       {/* Page Header */}
       <PageTagHeader
         title="Monthly Intelligence"
@@ -232,7 +232,7 @@ export const InsightsPage: React.FC<InsightsPageProps> = ({
                     setSelectedYear(m.year);
                     setSelectedMonth(m.month);
                   }}
-                  className={`text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg shrink-0 transition-all cursor-pointer ${
+                  className={`text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg shrink-0 whitespace-nowrap transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-[#C8B6FF]/25 border border-[#C8B6FF] text-[#C8B6FF] font-bold shadow-sm'
                       : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'

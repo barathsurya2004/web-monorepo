@@ -428,7 +428,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
   }, [safeTxns, unifiedEnvelopes]);
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-28 overflow-x-hidden">
+    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip">
       {/* Top Tag Header */}
       <PageTagHeader
         title={activeSubView === 'subscriptions' ? 'Subscriptions & Recurring' : 'Budgets & Envelopes'}
@@ -569,7 +569,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
             key={tab.id}
             type="button"
             onClick={() => setFilterTab(tab.id as any)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-mono whitespace-nowrap transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer active:scale-95 ${
               filterTab === tab.id
                 ? 'bg-[#FBD8B3] text-[#1A1835] font-black shadow-sm'
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
@@ -785,7 +785,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
                                     ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                                     : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                                 }`}
-                                title={tx.payment_method === 'bank_card' ? 'Obsidian Card (CC)' : 'Primary Bank (BA)'}
+                                title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
                               >
                                 {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                               </span>
@@ -937,7 +937,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setSubFilter(tab.id as any)}
-                className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer ${
                   subFilter === tab.id
                     ? 'bg-white/15 text-white shadow-sm border border-white/20'
                     : 'bg-white/5 text-slate-400 hover:text-slate-200 border border-white/5'

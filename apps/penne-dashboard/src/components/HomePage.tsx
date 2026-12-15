@@ -196,7 +196,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const bankPct = bankLimit > 0 ? Math.min(Math.round((bankSpentAmount / bankLimit) * 100), 100) : 0;
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-28 overflow-x-hidden">
+    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip">
       {/* Top Tag Header */}
       <PageTagHeader
         title="Overview & Pulse"
@@ -209,10 +209,10 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="velvet-card p-4 space-y-3 text-left border-rose-500/30 bg-rose-950/30">
           <div className="flex items-center gap-2 text-rose-300">
             <WifiOff className="w-5 h-5 shrink-0" />
-            <h3 className="font-extrabold text-sm text-white">Backend Server Offline</h3>
+            <h3 className="font-extrabold text-sm text-white">Google Sheets Unreachable</h3>
           </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Cannot reach backend server. Please verify <code className="text-[#FBD8B3] font-mono">penne-server</code> is running on port 8080.
+          <p className="text-xs text-slate-300 leading-relaxed font-mono">
+            Could not sync with your Google Sheets Apps Script endpoint. Check your connection and try again.
           </p>
           <div className="flex items-center gap-2 pt-1">
             {onRetryConnection && (
@@ -442,8 +442,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                   CC
                 </div>
                 <div>
-                  <span className="font-bold text-slate-100 block text-xs">Obsidian Credit Rail</span>
-                  <span className="text-[10px] font-mono text-slate-400">Card Limit</span>
+                  <span className="font-bold text-slate-100 block text-xs">Tap &amp; Swipe (CC)</span>
+                  <span className="text-[10px] font-mono text-slate-400">Credit Card Limit</span>
                 </div>
               </div>
               <div className="text-right font-mono">
@@ -475,11 +475,11 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="flex justify-between items-center text-xs">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-xl bg-[#A7D7F9]/25 text-[#A7D7F9] flex items-center justify-center text-xs font-mono font-bold shadow-sm">
-                  ACH
+                  UPI
                 </div>
                 <div>
-                  <span className="font-bold text-slate-100 block text-xs">Primary Liquid Vault</span>
-                  <span className="text-[10px] font-mono text-slate-400">Direct Debit Rail</span>
+                  <span className="font-bold text-slate-100 block text-xs">Zap UPI / Bank</span>
+                  <span className="text-[10px] font-mono text-slate-400">Direct Bank &amp; UPI Rail</span>
                 </div>
               </div>
               <div className="text-right font-mono">
@@ -612,7 +612,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                               : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                           }`}
-                          title={tx.payment_method === 'bank_card' ? 'Obsidian Card (CC)' : 'Primary Bank (BA)'}
+                          title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
                         >
                           {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                         </span>

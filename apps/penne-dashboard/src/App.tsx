@@ -569,7 +569,7 @@ const AppInner: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen min-h-[100dvh] flex flex-col bg-[#1A1735] text-[#F5F3FF] w-full max-w-full overflow-x-hidden">
+    <div className="min-h-screen min-h-[100dvh] flex flex-col bg-[#1A1735] text-[#F5F3FF] w-full max-w-full overflow-x-clip">
       {/* Top Header */}
       <Header
         user={user}
@@ -583,7 +583,7 @@ const AppInner: React.FC = () => {
       />
 
       {/* Dynamic Tab Contents */}
-      <main ref={mainRef} className="flex-1 w-full max-w-full overflow-x-hidden">
+      <main ref={mainRef} className="flex-1 w-full max-w-full overflow-x-clip">
         {activeTab === 'home' && (
           <HomePage
             transactions={transactions}
@@ -666,7 +666,7 @@ const AppInner: React.FC = () => {
         )}
 
         {activeTab === 'wishlist' && (
-          <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 pb-28 overflow-x-hidden animate-fadeIn">
+          <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 pb-32 overflow-x-clip animate-fadeIn">
             <PageTagHeader
               title={vaultSubTab === 'savings' ? 'Savings Vaults' : 'Wishlist & Goals'}
               dotColor={vaultSubTab === 'savings' ? '#A8E6CF' : '#C8B6FF'}
@@ -712,7 +712,7 @@ const AppInner: React.FC = () => {
                 isLoading={isLoadingSavings}
               />
             ) : (
-              <WishlistPage />
+              <WishlistPage embedded />
             )}
           </div>
         )}
@@ -731,6 +731,7 @@ const AppInner: React.FC = () => {
         onTabChange={(tab) => {
           setPreviousTab(tab);
           setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
         }}
         onOpenNewTxnModal={() => setIsTxnModalOpen(true)}
       />

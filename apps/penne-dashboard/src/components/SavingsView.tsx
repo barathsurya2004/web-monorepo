@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { SavingsPot, SavingsSummary, DailyMicroSaveState } from '@packages/types';
+import { Modal } from '@packages/ui';
 import { savingsApi } from '../services/api';
 import { QUERY_KEYS } from '../hooks/useDashboardData';
 import {
@@ -17,7 +18,6 @@ import {
   TrendingUp,
   Wallet,
   Target,
-  X,
   History,
   ChevronDown,
 } from 'lucide-react';
@@ -350,196 +350,208 @@ export const SavingsView: React.FC<SavingsViewProps> = ({ savingsSummary, microS
         </div>
       )}
 
-      {/* Create / Edit Vault Modal */}
-      {isPotModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md velvet-card p-5 space-y-4 border border-white/15 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-white font-mono uppercase tracking-wider">
-                {editingPot ? 'Edit Savings Vault' : 'New Savings Vault'}
-              </h3>
+      {/* Create / Edit Vault Modal (Portal) */}
+      <Modal
+        isOpen={isPotModalOpen}
+        onClose={() => setIsPotModalOpen(false)}
+        title={editingPot ? 'Edit Savings Vault' : 'New Savings Vault'}
+        headerLeft={
+          <div className="w-8 h-8 rounded-xl bg-[#A8E6CF]/15 border border-[#A8E6CF]/30 flex items-center justify-center text-[#A8E6CF]">
+            <PiggyBank className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex items-center justify-between gap-2 font-mono">
+            {editingPot ? (
+              <button
+                type="button"
+                onClick={() => handleDeletePot(editingPot.id)}
+                className="px-2.5 py-2 rounded-xl text-xs font-bold text-[#FFB5A7] hover:bg-[#FFB5A7]/10 flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsPotModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer transition-colors"
               >
-                <X className="w-4 h-4" />
+                Cancel
               </button>
-            </div>
-
-            <form onSubmit={handleSavePot} className="space-y-3 font-mono">
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Vault Name</label>
-                <input
-                  type="text"
-                  required
-                  value={potName}
-                  onChange={(e) => setPotName(e.target.value)}
-                  placeholder="e.g. Emergency Fund, Index Fund SIP"
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Type</label>
-                <select
-                  value={potType}
-                  onChange={(e) => setPotType(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
-                >
-                  {POT_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Target (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={potTarget}
-                    onChange={(e) => setPotTarget(e.target.value)}
-                    placeholder="100000"
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Current Balance (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={potInitialBalance}
-                    onChange={(e) => setPotInitialBalance(e.target.value)}
-                    placeholder="0"
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={potIsDefault}
-                  onChange={(e) => setPotIsDefault(e.target.checked)}
-                  className="rounded"
-                />
-                <span>Use as default destination for Daily Micro-Save</span>
-              </label>
-
-              <div className="flex items-center justify-between pt-3 border-t border-white/10">
-                {editingPot ? (
-                  <button
-                    type="button"
-                    onClick={() => handleDeletePot(editingPot.id)}
-                    className="text-xs text-[#FFB5A7] hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                ) : (
-                  <div />
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsPotModalOpen(false)}
-                    className="px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingPot}
-                    className="px-4 py-2 rounded-xl bg-[#A8E6CF] text-[#1A1835] font-black text-xs cursor-pointer disabled:opacity-50"
-                  >
-                    {savingPot ? 'Saving...' : editingPot ? 'Save Changes' : 'Create Vault'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Lock Money / Withdraw Transfer Modal */}
-      {transferPot && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md velvet-card p-5 space-y-4 border border-white/15 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-black text-white font-mono">
-                {transferDir === 'deposit' ? `Lock Money into ${transferPot.name}` : `Withdraw from ${transferPot.name}`}
-              </h3>
               <button
-                type="button"
-                onClick={() => setTransferPot(null)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                type="submit"
+                form="savings-vault-form"
+                disabled={savingPot}
+                className="px-4 py-2.5 rounded-xl bg-[#A8E6CF] hover:bg-[#93dec2] text-[#1A1835] font-black text-xs cursor-pointer disabled:opacity-50 active:scale-95 transition-all"
               >
-                <X className="w-4 h-4" />
+                {savingPot ? 'Saving...' : editingPot ? 'Save Changes' : 'Create Vault'}
               </button>
             </div>
-
-            <form onSubmit={handleTransferSubmit} className="space-y-3 font-mono">
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Amount (₹)</label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  required
-                  autoFocus
-                  value={transferAmount}
-                  onChange={(e) => setTransferAmount(e.target.value)}
-                  placeholder="e.g. 500"
-                  className="w-full px-3.5 py-3 rounded-xl bg-[#1A1835] border border-white/15 text-xl font-black text-white focus:outline-none focus:border-[#A8E6CF]"
-                />
-              </div>
-
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Note (Optional)</label>
-                <input
-                  type="text"
-                  value={transferNote}
-                  onChange={(e) => setTransferNote(e.target.value)}
-                  placeholder={transferDir === 'deposit' ? 'Monthly savings lock' : 'Emergency withdrawal'}
-                  className="w-full px-3 py-2 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
-                />
-              </div>
-
-              <p className="text-[10px] text-slate-400">
-                {transferDir === 'deposit'
-                  ? 'Locks this amount out of your Available Balance & Daily Allowance without counting it as an expense.'
-                  : 'Returns this amount back into your spendable pool.'}
-              </p>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setTransferPot(null)}
-                  className="px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-white cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingTransfer}
-                  className={`px-4 py-2 rounded-xl font-black text-xs cursor-pointer disabled:opacity-50 ${
-                    transferDir === 'deposit'
-                      ? 'bg-[#A8E6CF] text-[#1A1835]'
-                      : 'bg-[#FFB5A7] text-[#1A1835]'
-                  }`}
-                >
-                  {submittingTransfer ? 'Updating...' : transferDir === 'deposit' ? 'Lock Away' : 'Withdraw'}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="savings-vault-form" onSubmit={handleSavePot} className="space-y-3.5 font-mono">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Vault Name</label>
+            <input
+              type="text"
+              required
+              value={potName}
+              onChange={(e) => setPotName(e.target.value)}
+              placeholder="e.g. Emergency Fund, Index Fund SIP"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
+            />
+          </div>
+
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Type</label>
+            <select
+              value={potType}
+              onChange={(e) => setPotType(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
+            >
+              {POT_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Target (₹)</label>
+              <input
+                type="number"
+                min="0"
+                value={potTarget}
+                onChange={(e) => setPotTarget(e.target.value)}
+                placeholder="100000"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Current Balance (₹)</label>
+              <input
+                type="number"
+                min="0"
+                value={potInitialBalance}
+                onChange={(e) => setPotInitialBalance(e.target.value)}
+                placeholder="0"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              checked={potIsDefault}
+              onChange={(e) => setPotIsDefault(e.target.checked)}
+              className="rounded accent-[#A8E6CF]"
+            />
+            <span>Use as default destination for Daily Micro-Save</span>
+          </label>
+        </form>
+      </Modal>
+
+      {/* Lock Money / Withdraw Transfer Modal (Portal) */}
+      <Modal
+        isOpen={Boolean(transferPot)}
+        onClose={() => setTransferPot(null)}
+        title={
+          transferPot
+            ? transferDir === 'deposit'
+              ? `Lock into ${transferPot.name}`
+              : `Withdraw from ${transferPot.name}`
+            : ''
+        }
+        subtitle={
+          transferPot
+            ? `Current vault balance: ${formatINR(transferPot.current_balance_inr)}`
+            : undefined
+        }
+        headerLeft={
+          <div
+            className={`w-8 h-8 rounded-xl border flex items-center justify-center ${
+              transferDir === 'deposit'
+                ? 'bg-[#A8E6CF]/15 border-[#A8E6CF]/30 text-[#A8E6CF]'
+                : 'bg-[#FFB5A7]/15 border-[#FFB5A7]/30 text-[#FFB5A7]'
+            }`}
+          >
+            {transferDir === 'deposit' ? (
+              <ArrowUpRight className="w-4 h-4" />
+            ) : (
+              <ArrowDownLeft className="w-4 h-4" />
+            )}
+          </div>
+        }
+        footer={
+          <div className="flex justify-end gap-2 font-mono">
+            <button
+              type="button"
+              onClick={() => setTransferPot(null)}
+              className="px-3.5 py-2.5 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="savings-transfer-form"
+              disabled={submittingTransfer}
+              className={`px-4 py-2.5 rounded-xl font-black text-xs cursor-pointer disabled:opacity-50 active:scale-95 transition-all ${
+                transferDir === 'deposit'
+                  ? 'bg-[#A8E6CF] hover:bg-[#93dec2] text-[#1A1835]'
+                  : 'bg-[#FFB5A7] hover:bg-[#fca292] text-[#1A1835]'
+              }`}
+            >
+              {submittingTransfer ? 'Updating...' : transferDir === 'deposit' ? 'Lock Away' : 'Withdraw'}
+            </button>
+          </div>
+        }
+      >
+        <form id="savings-transfer-form" onSubmit={handleTransferSubmit} className="space-y-3.5 font-mono">
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Amount (₹)</label>
+            <div className="relative flex items-center">
+              <span className="absolute left-3.5 text-xl font-black text-[#A8E6CF]">₹</span>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                required
+                autoFocus
+                value={transferAmount}
+                onChange={(e) => setTransferAmount(e.target.value)}
+                placeholder="500"
+                className="w-full pl-9 pr-4 py-3 rounded-xl bg-[#1A1835] border border-white/15 text-xl font-black text-white focus:outline-none focus:border-[#A8E6CF]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Note (Optional)</label>
+            <input
+              type="text"
+              value={transferNote}
+              onChange={(e) => setTransferNote(e.target.value)}
+              placeholder={transferDir === 'deposit' ? 'Monthly savings lock' : 'Emergency withdrawal'}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A1835] border border-white/10 text-xs text-white focus:outline-none focus:border-[#A8E6CF]"
+            />
+          </div>
+
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            {transferDir === 'deposit'
+              ? 'Locks this amount out of your Available Balance & Daily Allowance without counting it as an expense.'
+              : 'Returns this amount back into your spendable pool.'}
+          </p>
+        </form>
+      </Modal>
     </div>
   );
 };

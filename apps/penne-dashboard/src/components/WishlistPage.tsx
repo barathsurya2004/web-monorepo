@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Modal } from '@packages/ui';
 import {
-  ShoppingBag, Plus, Zap, TrendingUp, Target, Trash2, Edit3, X,
+  ShoppingBag, Plus, Zap, TrendingUp, Target, Trash2, Edit3,
   ChevronRight, Sparkles, Wallet, BarChart3, CheckCircle2,
   Clock, Loader2, AlertTriangle, WifiOff, Settings2, RefreshCw,
   Coins, Landmark, CreditCard,
@@ -102,70 +103,67 @@ const BudgetModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div className="relative w-full max-w-md velvet-card p-6 animate-slide-down" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(251,216,179,0.15)' }}>
-              <Wallet className="w-4 h-4" style={{ color: '#FBD8B3' }} />
-            </div>
-            <h2 className="font-bold text-[#F5F3FF] text-lg">Budget Settings</h2>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Budget Settings"
+      headerLeft={
+        <div className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: 'rgba(251,216,179,0.15)' }}>
+          <Wallet className="w-4 h-4" style={{ color: '#FBD8B3' }} />
+        </div>
+      }
+      footer={
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 hover:opacity-90 active:scale-[0.98]"
+          style={{ background: '#FBD8B3', color: '#1A1735' }}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
+          Save Budget Settings
+        </button>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Monthly Budget (₹)</label>
+          <div className="relative">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-sm">₹</span>
+            <input
+              type="number" value={budgetInr || ''}
+              onChange={(e) => setBudgetInr(Math.max(0, parseInt(e.target.value) || 0))}
+              className="w-full pl-8 pr-4 py-3 bg-[#1A1835] border border-white/10 rounded-xl text-[#F5F3FF] font-mono text-sm focus:outline-none focus:border-[#FBD8B3]/60 transition-colors"
+              placeholder="e.g. 50000"
+            />
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors cursor-pointer">
-            <X className="w-4 h-4 text-slate-400" />
-          </button>
+          <p className="text-[10px] text-slate-400 mt-1">Surplus = Budget − Monthly expenses in your salary cycle</p>
         </div>
 
-        <div className="space-y-4">
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Monthly Budget (₹)</label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-sm">₹</span>
-              <input
-                type="number" value={budgetInr || ''}
-                onChange={(e) => setBudgetInr(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full pl-8 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-[#F5F3FF] font-mono text-sm focus:outline-none focus:border-[#FBD8B3]/50 transition-colors"
-                placeholder="e.g. 50000"
-              />
-            </div>
-            <p className="text-[10px] text-slate-500 mt-1">Surplus = Budget − Monthly expenses in your salary cycle</p>
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Salary Day (1–31)</label>
+          <div className="flex gap-1.5 flex-wrap">
+            {[1, 5, 10, 15, 20, 25, 28, 30, 31].map((d) => (
+              <button
+                key={d} type="button" onClick={() => setSalaryDay(d)}
+                className={`w-9 h-9 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
+                  salaryDay === d ? 'text-[#1A1735]' : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+                style={salaryDay === d ? { background: '#FBD8B3' } : {}}
+              >{d}</button>
+            ))}
+            <input
+              type="number" value={salaryDay}
+              onChange={(e) => setSalaryDay(clamp(parseInt(e.target.value) || 1, 1, 31))}
+              className="w-14 px-2 py-0 h-9 bg-[#1A1835] border border-white/10 rounded-lg text-slate-200 font-mono text-xs text-center focus:outline-none focus:border-[#FBD8B3]/60"
+              min={1} max={31}
+            />
           </div>
-
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Salary Day (1–31)</label>
-            <div className="flex gap-1.5 flex-wrap">
-              {[1, 5, 10, 15, 20, 25, 28, 30, 31].map((d) => (
-                <button
-                  key={d} type="button" onClick={() => setSalaryDay(d)}
-                  className={`w-9 h-9 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
-                    salaryDay === d ? 'text-[#1A1735]' : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                  }`}
-                  style={salaryDay === d ? { background: '#FBD8B3' } : {}}
-                >{d}</button>
-              ))}
-              <input
-                type="number" value={salaryDay}
-                onChange={(e) => setSalaryDay(clamp(parseInt(e.target.value) || 1, 1, 31))}
-                className="w-14 px-2 py-0 h-9 bg-white/5 border border-white/10 rounded-lg text-slate-300 font-mono text-xs text-center focus:outline-none focus:border-[#FBD8B3]/50"
-                min={1} max={31}
-              />
-            </div>
-          </div>
-
-          {err && <p className="text-xs flex items-center gap-1.5" style={{ color: '#FFB5A7' }}><AlertTriangle className="w-3.5 h-3.5" />{err}</p>}
-
-          <button
-            onClick={handleSave} disabled={saving}
-            className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 hover:opacity-90"
-            style={{ background: '#FBD8B3', color: '#1A1735' }}
-          >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
-            Save Budget Settings
-          </button>
         </div>
+
+        {err && <p className="text-xs flex items-center gap-1.5" style={{ color: '#FFB5A7' }}><AlertTriangle className="w-3.5 h-3.5" />{err}</p>}
       </div>
-    </div>
+    </Modal>
   );
 };
 
@@ -207,103 +205,97 @@ const ItemModal: React.FC<{
   const typeMeta = TYPE_META[itemType];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div
-        className="relative w-full max-w-md velvet-card p-6 animate-slide-down max-h-[90dvh] overflow-y-auto no-scrollbar"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl flex items-center justify-center text-base" style={{ background: typeMeta.bg }}>
-              {typeMeta.emoji}
-            </div>
-            <h2 className="font-bold text-[#F5F3FF] text-lg">{isEdit ? 'Edit Item' : 'New Wish'}</h2>
-          </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer">
-            <X className="w-4 h-4 text-slate-400" />
-          </button>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={isEdit ? 'Edit Wish' : 'New Wish'}
+      headerLeft={
+        <div className="w-8 h-8 rounded-xl flex items-center justify-center text-base" style={{ background: typeMeta.bg }}>
+          {typeMeta.emoji}
+        </div>
+      }
+      footer={
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 hover:opacity-90 active:scale-[0.98]"
+          style={{ background: '#FBD8B3', color: '#1A1735' }}
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+          {isEdit ? 'Save Changes' : 'Add to Wishlist'}
+        </button>
+      }
+    >
+      <div className="space-y-4">
+        {/* Title */}
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">What do you wish for?</label>
+          <input
+            type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus
+            className="w-full px-4 py-3 bg-[#1A1835] border border-white/10 rounded-xl text-[#F5F3FF] text-sm focus:outline-none focus:border-[#FBD8B3]/60 transition-colors"
+            placeholder="e.g. Keychron Q1 Keyboard"
+          />
         </div>
 
-        <div className="space-y-4">
-          {/* Title */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">What do you wish for?</label>
+        {/* Amount */}
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Target Amount (₹)</label>
+          <div className="relative">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-sm">₹</span>
             <input
-              type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus
-              className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-[#F5F3FF] text-sm focus:outline-none focus:border-[#FBD8B3]/50 transition-colors"
-              placeholder="e.g. Keychron Q1 Keyboard"
+              type="number" value={targetInr || ''}
+              onChange={(e) => setTargetInr(Math.max(0, parseInt(e.target.value) || 0))}
+              className="w-full pl-8 pr-4 py-3 bg-[#1A1835] border border-white/10 rounded-xl text-[#F5F3FF] font-mono text-sm focus:outline-none focus:border-[#FBD8B3]/60 transition-colors"
+              placeholder="e.g. 8000"
             />
           </div>
-
-          {/* Amount */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Target Amount (₹)</label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono font-bold text-sm">₹</span>
-              <input
-                type="number" value={targetInr || ''}
-                onChange={(e) => setTargetInr(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full pl-8 pr-4 py-3 bg-white/5 border border-white/10 rounded-xl text-[#F5F3FF] font-mono text-sm focus:outline-none focus:border-[#FBD8B3]/50 transition-colors"
-                placeholder="e.g. 8000"
-              />
-            </div>
-          </div>
-
-          {/* Type */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Category</label>
-            <div className="flex gap-2">
-              {ITEM_TYPES.map((t) => {
-                const m = TYPE_META[t];
-                return (
-                  <button
-                    key={t} type="button" onClick={() => setItemType(t)}
-                    className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                      itemType === t ? 'border-transparent' : 'border-white/10 opacity-50 hover:opacity-70'
-                    }`}
-                    style={itemType === t ? { background: m.bg, color: m.accent } : {}}
-                  >
-                    {m.emoji} {m.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Priority + Urgency */}
-          <div className="grid grid-cols-2 gap-4 p-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
-            <StarRating label="Priority" value={priority} onChange={setPriority} color="#FBD8B3" />
-            <StarRating label="Urgency" value={urgency} onChange={setUrgency} color="#C8B6FF" />
-            <div className="col-span-2 text-[10px] text-slate-500 font-mono">
-              Weight = {priority} × {urgency} = <span className="text-[#FBD8B3] font-bold">{priority * urgency}</span>
-              &nbsp;· Higher weight → more surplus
-            </div>
-          </div>
-
-          {/* Notes */}
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Notes (optional)</label>
-            <textarea
-              value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
-              className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-xl text-[#F5F3FF] text-sm focus:outline-none focus:border-[#FBD8B3]/50 resize-none transition-colors"
-              placeholder="Why do you want this? Link, specs…"
-            />
-          </div>
-
-          {err && <p className="text-xs flex items-center gap-1.5" style={{ color: '#FFB5A7' }}><AlertTriangle className="w-3.5 h-3.5" />{err}</p>}
-
-          <button
-            onClick={handleSave} disabled={saving}
-            className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 hover:opacity-90"
-            style={{ background: '#FBD8B3', color: '#1A1735' }}
-          >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            {isEdit ? 'Save Changes' : 'Add to Wishlist'}
-          </button>
         </div>
+
+        {/* Type */}
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Category</label>
+          <div className="flex gap-2">
+            {ITEM_TYPES.map((t) => {
+              const m = TYPE_META[t];
+              return (
+                <button
+                  key={t} type="button" onClick={() => setItemType(t)}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    itemType === t ? 'border-transparent' : 'border-white/10 opacity-50 hover:opacity-70'
+                  }`}
+                  style={itemType === t ? { background: m.bg, color: m.accent } : {}}
+                >
+                  {m.emoji} {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Priority + Urgency */}
+        <div className="grid grid-cols-2 gap-4 p-4 rounded-xl" style={{ background: 'rgba(255,255,255,0.04)' }}>
+          <StarRating label="Priority" value={priority} onChange={setPriority} color="#FBD8B3" />
+          <StarRating label="Urgency" value={urgency} onChange={setUrgency} color="#C8B6FF" />
+          <div className="col-span-2 text-[10px] text-slate-400 font-mono">
+            Weight = {priority} × {urgency} = <span className="text-[#FBD8B3] font-bold">{priority * urgency}</span>
+            &nbsp;· Higher weight → more surplus
+          </div>
+        </div>
+
+        {/* Notes */}
+        <div>
+          <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 block">Notes (optional)</label>
+          <textarea
+            value={notes} onChange={(e) => setNotes(e.target.value)} rows={2}
+            className="w-full px-4 py-3 bg-[#1A1835] border border-white/10 rounded-xl text-[#F5F3FF] text-sm focus:outline-none focus:border-[#FBD8B3]/60 resize-none transition-colors"
+            placeholder="Why do you want this? Link, specs…"
+          />
+        </div>
+
+        {err && <p className="text-xs flex items-center gap-1.5" style={{ color: '#FFB5A7' }}><AlertTriangle className="w-3.5 h-3.5" />{err}</p>}
       </div>
-    </div>
+    </Modal>
   );
 };
 
@@ -384,36 +376,38 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md animate-fade-in"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md bg-[#24204A] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 pb-8 sm:pb-6 shadow-2xl animate-slide-up flex flex-col space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Mobile Pull Indicator */}
-        <div className="w-12 h-1.5 bg-white/20 rounded-full mx-auto sm:hidden -mt-1 mb-1" />
-
-        {/* Header */}
-        <div className="flex items-center justify-between pb-2 border-b border-white/10">
-          <div className="min-w-0 pr-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Allocate Funds</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#A8E6CF]/15 text-[#A8E6CF] font-bold">
-                ₹{neededINR.toLocaleString('en-IN')} needed
-              </span>
-            </div>
-            <h3 className="text-base font-bold text-[#F5F3FF] truncate mt-0.5">{item.item_title}</h3>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={item.item_title}
+      subtitle={`Allocate Funds • ₹${neededINR.toLocaleString('en-IN')} needed`}
+      headerLeft={
+        <div className="w-8 h-8 rounded-xl bg-[#A8E6CF]/15 border border-[#A8E6CF]/30 flex items-center justify-center text-[#A8E6CF]">
+          <Coins className="w-4 h-4" />
         </div>
-
+      }
+      footer={
+        <button
+          type="button"
+          onClick={handleAllocate}
+          disabled={submitting || allocatedINR <= 0}
+          className="w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 active:scale-[0.98] shadow-lg shadow-[#A8E6CF]/20"
+          style={{ background: '#A8E6CF', color: '#1A1735' }}
+        >
+          {submitting ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Coins className="w-4 h-4" />
+          )}
+          <span>
+            {willFulfill
+              ? `Confirm & Fulfill Wish (₹${allocatedINR.toLocaleString('en-IN')})`
+              : `Allocate ₹${allocatedINR.toLocaleString('en-IN')}`}
+          </span>
+        </button>
+      }
+    >
+      <div className="flex flex-col space-y-4">
         {/* Amount Hero */}
         <div className="py-3 px-4 rounded-2xl bg-white/[0.04] border border-white/5 text-center">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Allocation Amount</p>
@@ -492,21 +486,21 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
               <button
                 type="button"
                 onClick={() => handleCustomChange(String(Math.max(0, allocatedINR - 500)))}
-                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95"
+                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95 cursor-pointer"
               >
                 - ₹500
               </button>
               <button
                 type="button"
                 onClick={() => handleCustomChange(String(allocatedINR + 500))}
-                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95"
+                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95 cursor-pointer"
               >
                 + ₹500
               </button>
               <button
                 type="button"
                 onClick={() => handleCustomChange(String(allocatedINR + 1000))}
-                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95"
+                className="flex-1 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-slate-300 hover:bg-white/10 active:scale-95 cursor-pointer"
               >
                 + ₹1,000
               </button>
@@ -524,26 +518,26 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
             <button
               type="button"
               onClick={() => setPaymentMethod('bank_account')}
-              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center justify-center gap-2 active:scale-95 ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center justify-center gap-1.5 active:scale-95 ${
                 paymentMethod === 'bank_account'
                   ? 'bg-[#64D2FF]/20 text-[#64D2FF] border-[#64D2FF]/50 shadow-sm'
                   : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
               }`}
             >
-              <Landmark className="w-3.5 h-3.5" />
-              <span>Primary Bank</span>
+              <Landmark className="w-3.5 h-3.5 shrink-0" />
+              <span>Zap UPI / Bank</span>
             </button>
             <button
               type="button"
               onClick={() => setPaymentMethod('bank_card')}
-              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center justify-center gap-2 active:scale-95 ${
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center justify-center gap-1.5 active:scale-95 ${
                 paymentMethod === 'bank_card'
                   ? 'bg-[#C8B6FF]/20 text-[#C8B6FF] border-[#C8B6FF]/50 shadow-sm'
                   : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10'
               }`}
             >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Obsidian Card</span>
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <span>Tap &amp; Swipe (CC)</span>
             </button>
           </div>
           <p className="text-[10px] font-mono text-slate-400 text-center">
@@ -557,27 +551,8 @@ const AllocateMoneyModal: React.FC<AllocateMoneyModalProps> = ({ item, onClose, 
             {err}
           </p>
         )}
-
-        {/* Primary Action Button (Thumb-Friendly CTA) */}
-        <button
-          onClick={handleAllocate}
-          disabled={submitting || allocatedINR <= 0}
-          className="w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 active:scale-[0.98] shadow-lg shadow-[#A8E6CF]/20"
-          style={{ background: '#A8E6CF', color: '#1A1735' }}
-        >
-          {submitting ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Coins className="w-4 h-4" />
-          )}
-          <span>
-            {willFulfill
-              ? `Confirm & Fulfill Wish (₹${allocatedINR.toLocaleString('en-IN')})`
-              : `Allocate ₹${allocatedINR.toLocaleString('en-IN')}`}
-          </span>
-        </button>
       </div>
-    </div>
+    </Modal>
   );
 };
 
@@ -717,7 +692,7 @@ const WishlistCard: React.FC<{
 
 // ─── Main WishlistPage ───────────────────────────────────────────────────────
 
-export const WishlistPage: React.FC = () => {
+export const WishlistPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const queryClient = useQueryClient();
   const { addToast } = useToast();
 
@@ -877,13 +852,21 @@ export const WishlistPage: React.FC = () => {
   const savingsRate = forecast?.savings_rate_percent ?? 0;
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-28 overflow-x-hidden">
-      {/* Top Tag Header */}
-      <PageTagHeader
-        title="Wishlist & Goals"
-        dotColor="#C8B6FF"
-        badgeText={`${items.length} ${items.length === 1 ? 'Wish' : 'Wishes'}`}
-      />
+    <div
+      className={
+        embedded
+          ? 'space-y-4 animate-fadeIn'
+          : 'w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip'
+      }
+    >
+      {/* Top Tag Header (hidden when embedded inside Vault tab) */}
+      {!embedded && (
+        <PageTagHeader
+          title="Wishlist & Goals"
+          dotColor="#C8B6FF"
+          badgeText={`${items.length} ${items.length === 1 ? 'Wish' : 'Wishes'}`}
+        />
+      )}
 
       {/* Actions Controls Bar */}
       <div className="flex items-center justify-between gap-2">
@@ -1148,28 +1131,40 @@ export const WishlistPage: React.FC = () => {
         />
       )}
 
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6" onClick={() => setDeleteConfirm(null)}>
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-          <div className="relative w-full max-w-xs velvet-card p-6 text-center animate-slide-down" onClick={(e) => e.stopPropagation()}>
-            <Trash2 className="w-8 h-8 mx-auto mb-3" style={{ color: '#FFB5A7' }} />
-            <p className="font-bold text-[#F5F3FF] mb-1">Delete this wish?</p>
-            <p className="text-xs text-slate-400 mb-5">This removes all saved amounts and allocation history.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="flex-1 py-2.5 rounded-xl border border-white/10 text-sm font-bold text-slate-300 hover:bg-white/5 transition-all cursor-pointer">
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deleteConfirm)}
-                className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer hover:opacity-90"
-                style={{ background: 'rgba(255,181,167,0.15)', color: '#FFB5A7', border: '1px solid rgba(255,181,167,0.3)' }}
-              >
-                Delete
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        title="Delete this wish?"
+        size="sm"
+        headerLeft={
+          <div className="w-8 h-8 rounded-xl bg-[#FFB5A7]/15 border border-[#FFB5A7]/30 flex items-center justify-center text-[#FFB5A7]">
+            <Trash2 className="w-4 h-4" />
           </div>
-        </div>
-      )}
+        }
+        footer={
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm(null)}
+              className="flex-1 py-2.5 rounded-xl border border-white/10 text-sm font-bold text-slate-300 hover:bg-white/5 transition-all cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => deleteConfirm && handleDelete(deleteConfirm)}
+              className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer hover:opacity-90 active:scale-95"
+              style={{ background: 'rgba(255,181,167,0.18)', color: '#FFB5A7', border: '1px solid rgba(255,181,167,0.35)' }}
+            >
+              Delete
+            </button>
+          </div>
+        }
+      >
+        <p className="text-xs text-slate-300 leading-relaxed">
+          This removes all saved amounts and allocation history for this wish. This action cannot be undone.
+        </p>
+      </Modal>
 
       {allocateModalItem && (
         <AllocateMoneyModal

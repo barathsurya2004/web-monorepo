@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
         <aside
           aria-live="polite"
           aria-atomic="true"
-          className="fixed top-3.5 left-1/2 -translate-x-1/2 z-50 pointer-events-none select-none transition-all duration-300"
+          className="fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-[60] pointer-events-none select-none transition-all duration-300"
         >
           {syncStatus === 'syncing' ? (
             <div className="animate-sync-pill flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1A1735]/95 backdrop-blur-md border border-[#FBD8B3]/40 shadow-[0_8px_24px_rgba(0,0,0,0.5)] text-[11px] font-mono text-[#FBD8B3]">
@@ -83,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
         </aside>
       )}
 
-      <header className="w-full max-w-full overflow-x-hidden bg-transparent px-4 pt-[max(calc(env(safe-area-inset-top,0px)+1rem),3.25rem)] sm:pt-6 pb-2">
+      <header className="sticky top-0 z-30 w-full max-w-full overflow-x-clip bg-[#1A1735]/80 backdrop-blur-xl border-b border-white/[0.06] px-4 pt-[calc(env(safe-area-inset-top,0px)+0.8rem)] pb-2.5">
         <div className="max-w-md mx-auto flex items-center justify-between gap-3 min-w-0">
           {/* Left: Brand Logo & Title */}
           <div className="min-w-0 flex flex-col justify-center">

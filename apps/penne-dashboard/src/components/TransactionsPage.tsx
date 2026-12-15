@@ -192,7 +192,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   }, [filteredTxns]);
 
   return (
-    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-28 overflow-x-hidden">
+    <div className="w-full max-w-md mx-auto px-4 py-3 space-y-4 animate-fadeIn pb-32 overflow-x-clip">
       {/* Top Tag Header */}
       <PageTagHeader
         title="Ledger & Records"
@@ -220,10 +220,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         <div className="velvet-card p-4 space-y-3 text-left border-rose-500/30 bg-rose-950/30">
           <div className="flex items-center gap-2 text-rose-300">
             <WifiOff className="w-5 h-5 shrink-0" />
-            <h3 className="font-extrabold text-sm text-white">Backend Server Offline</h3>
+            <h3 className="font-extrabold text-sm text-white">Google Sheets Unreachable</h3>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed font-mono">
-            Cannot reach backend server. Please verify <code className="text-[#FBD8B3] font-mono">penne-server</code> is running.
+            Could not sync with your Google Sheets Apps Script endpoint. Check your connection and try again.
           </p>
           <div className="flex items-center gap-2 pt-1">
             {onRetryConnection && (
@@ -266,7 +266,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           <button
             type="button"
             onClick={() => setFilterMethod('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer active:scale-95 ${
               filterMethod === 'all'
                 ? 'bg-[#FBD8B3] text-[#1A1835] font-black shadow-sm'
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
@@ -278,31 +278,31 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           <button
             type="button"
             onClick={() => setFilterMethod('bank_card')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer active:scale-95 ${
               filterMethod === 'bank_card'
                 ? 'bg-[#FBD8B3] text-[#1A1835] font-black shadow-sm'
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
             }`}
           >
-            Cards ({cardCount})
+            Tap &amp; Swipe ({cardCount})
           </button>
 
           <button
             type="button"
             onClick={() => setFilterMethod('bank_account')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-mono whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer active:scale-95 ${
               filterMethod === 'bank_account'
                 ? 'bg-[#FBD8B3] text-[#1A1835] font-black shadow-sm'
                 : 'bg-[#232044] text-slate-300 border border-white/5 hover:text-white hover:bg-[#2C2856]'
             }`}
           >
-            Bank Vaults ({bankCount})
+            Zap UPI ({bankCount})
           </button>
 
           <button
             type="button"
             onClick={() => setIsFilterExpanded(!isFilterExpanded)}
-            className={`ml-auto p-2 rounded-xl border text-xs flex items-center gap-1 transition-all duration-200 cursor-pointer active:scale-95 ${
+            className={`ml-auto p-2 rounded-xl border text-xs flex items-center gap-1 shrink-0 transition-all duration-200 cursor-pointer active:scale-95 ${
               filterType !== 'all' || isFilterExpanded
                 ? 'bg-[#FBD8B3] text-[#1A1835] border-[#FBD8B3] font-black'
                 : 'border-white/10 text-slate-300 bg-[#232044] hover:bg-[#2C2856]'
@@ -460,7 +460,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                   ? 'bg-[#C8B6FF]/25 text-[#E2D8FF] border border-[#C8B6FF]/55'
                                   : 'bg-[#64D2FF]/20 text-[#64D2FF] border border-[#64D2FF]/50'
                               }`}
-                              title={tx.payment_method === 'bank_card' ? 'Obsidian Card (CC)' : 'Primary Bank (BA)'}
+                              title={tx.payment_method === 'bank_card' ? 'Tap & Swipe (CC)' : 'Zap UPI / Bank'}
                             >
                               {tx.payment_method === 'bank_card' ? 'CC' : 'BA'}
                             </span>
