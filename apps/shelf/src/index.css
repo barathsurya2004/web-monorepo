@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  /* Custom subtle warm scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(150, 134, 120, 0.35);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(150, 134, 120, 0.55);
+  }
+}
+
+@layer components {
+  .shelf-card {
+    @apply bg-parchment-50 dark:bg-espresso-900 border border-parchment-300/90 dark:border-espresso-700/80 rounded-2xl shadow-card;
+  }
+
+  .shelf-input {
+    @apply w-full px-3.5 py-2.5 bg-parchment-50 dark:bg-espresso-850 border border-parchment-300 dark:border-espresso-700 rounded-xl text-sm text-ink dark:text-[#F5EDE2] placeholder:text-ink-soft/80 dark:placeholder:text-[#8E7F70] focus:outline-none focus:border-terracotta dark:focus:border-terracotta-light focus:ring-2 focus:ring-terracotta/15 transition-all;
+  }
+
+  .shelf-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-terracotta hover:bg-terracotta-hover dark:bg-terracotta-light dark:hover:bg-terracotta text-white font-semibold text-sm shadow-sm active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .shelf-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-parchment-200/80 hover:bg-parchment-300/80 dark:bg-espresso-800 dark:hover:bg-espresso-700 text-ink dark:text-[#F5EDE2] font-medium text-sm border border-parchment-300/80 dark:border-espresso-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .shelf-pill {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors;
+  }
+}
+
+/* Book cover realistic spine sheen */
+.book-spine-effect {
+  position: relative;
+}
+.book-spine-effect::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(255, 255, 255, 0.16) 5%,
+    rgba(0, 0, 0, 0.08) 9%,
+    rgba(255, 255, 255, 0.04) 15%,
+    transparent 35%,
+    rgba(0, 0, 0, 0.08) 100%
+  );
+  pointer-events: none;
+  border-radius: inherit;
+}

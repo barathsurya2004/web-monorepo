@@ -7,8 +7,9 @@
     "dev:shuchu": "pnpm --filter @apps/shuchu dev",
     "dev:pulse": "pnpm --filter @apps/pulse dev",
     "dev:arena": "pnpm --filter @apps/arena dev",
-    "build": "pnpm --filter \"@packages/*\" build && pnpm --filter @apps/penne-dashboard build && pnpm --filter @apps/shuchu build && pnpm --filter @apps/pulse build && pnpm --filter @apps/arena build",
-    "typecheck": "pnpm --filter \"@packages/*\" typecheck && pnpm --filter @apps/penne-dashboard typecheck && pnpm --filter @apps/shuchu typecheck && pnpm --filter @apps/pulse typecheck && pnpm --filter @apps/arena typecheck",
+    "dev:shelf": "pnpm --filter @apps/shelf dev",
+    "build": "pnpm --filter \"@packages/*\" build && pnpm --filter @apps/penne-dashboard build && pnpm --filter @apps/shuchu build && pnpm --filter @apps/pulse build && pnpm --filter @apps/arena build && pnpm --filter @apps/shelf build",
+    "typecheck": "pnpm --filter \"@packages/*\" typecheck && pnpm --filter @apps/penne-dashboard typecheck && pnpm --filter @apps/shuchu typecheck && pnpm --filter @apps/pulse typecheck && pnpm --filter @apps/arena typecheck && pnpm --filter @apps/shelf typecheck",
     "db:shadow": "bash ../penne-server/scripts/rebase_from_prod.sh"
   },
   "devDependencies": {

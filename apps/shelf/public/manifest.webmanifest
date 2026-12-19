@@ -1,0 +1,16 @@
+{
+  "name": "Shelf — Personal Reading Library",
+  "short_name": "Shelf",
+  "description": "Personal Goodreads alternative for tracking books, lists, half-star ratings, quotes, and yearly reading challenges.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF6EE",
+  "theme_color": "#B55239",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
