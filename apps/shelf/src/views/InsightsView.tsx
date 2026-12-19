@@ -18,6 +18,7 @@ import {
   BookFormat,
   FORMAT_LABELS,
   ReadingSession,
+  SEARCH_LANGUAGE_OPTIONS,
   ShelfDataSnapshot,
   ShelfSettings,
   ThemePreference,
@@ -80,7 +81,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   );
 
   const availableYears = useMemo(() => {
-    const set = new Set<number>([currentYear, currentYear - 1]);
+    const set = new Set<number>([currentYear + 1, currentYear, currentYear - 1]);
     snapshot.books.forEach((b) =>
       b.readCycles.forEach((c) => {
         if (c.finishedAt) set.add(Number(c.finishedAt.slice(0, 4)));
@@ -542,7 +543,23 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="flex items-end pb-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-ink-muted">
+                    Default Search Language
+                  </label>
+                  <select
+                    value={snapshot.settings.searchLanguage || 'en'}
+                    onChange={(e) => onUpdateSettings({ searchLanguage: e.target.value })}
+                    className="shelf-input text-xs"
+                  >
+                    {SEARCH_LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2 pt-1">
                   <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                     <input
                       type="checkbox"

@@ -155,12 +155,56 @@ export interface CustomChallenge {
   updatedAt: string;
 }
 
+export type RecommendationStatus = 'suggested' | 'accepted' | 'dismissed' | 'saved_for_later';
+
+export interface MonthlyRecommendation {
+  id: string;
+  month: string; // YYYY-MM (e.g. "2026-12", "2027-01")
+  title: string;
+  subtitle?: string;
+  authors: string[];
+  isbn13?: string;
+  coverUrl?: string;
+  pageCount?: number;
+  publishedYear?: number;
+  genres: string[];
+  moodTags: string[];
+  pitch?: string; // Short hook tailored to the reader
+  matchReason?: string; // Why the agent picked this based on history/preferences
+  matchedChallenge?: string; // Optional challenge/goal tie-in (e.g. "2027 Reading Challenge")
+  priority?: number; // 1 = top pick
+  status: RecommendationStatus;
+  sourceAgent?: string; // e.g. "Shelf Curator Agent"
+  bookId?: string; // Linked BookEntry.id once accepted onto Shelf
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ShelfSettings {
   userName: string;
   theme: ThemePreference;
   defaultFormat: BookFormat;
   showSubRatings: boolean;
+  searchLanguage?: string; // ISO-639-1 code e.g. 'en', 'ta', 'hi', or 'all'
 }
+
+export const SEARCH_LANGUAGE_OPTIONS: Array<{
+  code: string;
+  olCode?: string;
+  label: string;
+}> = [
+  { code: 'en', olCode: 'eng', label: 'English' },
+  { code: 'all', label: 'All Languages' },
+  { code: 'ta', olCode: 'tam', label: 'Tamil' },
+  { code: 'hi', olCode: 'hin', label: 'Hindi' },
+  { code: 'ja', olCode: 'jpn', label: 'Japanese' },
+  { code: 'es', olCode: 'spa', label: 'Spanish' },
+  { code: 'fr', olCode: 'fre', label: 'French' },
+  { code: 'de', olCode: 'ger', label: 'German' },
+  { code: 'ko', olCode: 'kor', label: 'Korean' },
+  { code: 'it', olCode: 'ita', label: 'Italian' },
+  { code: 'pt', olCode: 'por', label: 'Portuguese' },
+];
 
 export interface ShelfDataSnapshot {
   books: BookEntry[];
@@ -169,6 +213,7 @@ export interface ShelfDataSnapshot {
   quotes: BookQuote[];
   challenges: AnnualChallenge[];
   goals: CustomChallenge[];
+  recommendations: MonthlyRecommendation[];
   settings: ShelfSettings;
   updatedAt: string;
 }

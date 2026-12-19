@@ -35,7 +35,7 @@ import { InsightsView } from './views/InsightsView';
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: 'Desk', icon: Home },
   { id: 'library', label: 'Library', icon: Library },
-  { id: 'challenges', label: 'Goals', icon: Target },
+  { id: 'challenges', label: 'Goals & Picks', icon: Target },
   { id: 'quotes', label: 'Quotes', icon: Quote },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
 ];
@@ -283,9 +283,11 @@ export default function App() {
                   sessions={data.sessions}
                   quotes={data.quotes}
                   challenges={data.challenges}
+                  recommendations={data.recommendations}
                   onOpenSearch={() => setSearchOpen(true)}
                   onSelectBook={(b) => setSelectedBookId(b.id)}
                   onOpenProgress={(b) => setProgressBookId(b.id)}
+                  onAcceptRecommendation={library.acceptRecommendation}
                   onNavigate={setActiveTab}
                 />
               )}
@@ -305,11 +307,17 @@ export default function App() {
                 <ChallengesView
                   books={data.books}
                   sessions={data.sessions}
+                  quotes={data.quotes}
                   challenges={data.challenges}
                   goals={data.goals}
+                  recommendations={data.recommendations}
                   onUpsertAnnualChallenge={library.upsertAnnualChallenge}
                   onUpsertCustomChallenge={library.upsertCustomChallenge}
                   onDeleteCustomChallenge={library.deleteCustomChallenge}
+                  onAcceptRecommendation={library.acceptRecommendation}
+                  onUpdateRecommendationStatus={library.updateRecommendationStatus}
+                  onDeleteRecommendation={library.deleteRecommendation}
+                  onImportRecommendations={library.importRecommendationsBatch}
                   onSelectBook={(b) => setSelectedBookId(b.id)}
                 />
               )}
@@ -373,8 +381,11 @@ export default function App() {
         <BookSearchModal
           existingBooks={data.books}
           defaultFormat={data.settings.defaultFormat}
+          defaultLanguage={data.settings.searchLanguage || 'en'}
+          onChangeDefaultLanguage={(lang) => library.updateSettings({ searchLanguage: lang })}
           onClose={() => setSearchOpen(false)}
           onAddBook={(res, opts) => library.addBookFromSearch(res, opts)}
+          onUpdateBook={library.upsertBook}
         />
       )}
 

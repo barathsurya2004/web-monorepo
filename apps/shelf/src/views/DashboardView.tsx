@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -15,14 +15,19 @@ import {
   AnnualChallenge,
   BookEntry,
   BookQuote,
+  MonthlyRecommendation,
   ReadingSession,
+  ReadingStatus,
 } from '../types';
 import {
   buildReadingHeatmap,
   computeChallengePace,
   computeReadingStreak,
+  currentMonthKey,
+  formatMonthLabel,
   getFinishedReadsForYear,
 } from '../utils/analytics';
+import { getOpenLibraryCoverUrl } from '../utils/isbn';
 import { BookCover } from '../components/BookCover';
 import { StarRating } from '../components/StarRating';
 
@@ -32,9 +37,11 @@ interface DashboardViewProps {
   sessions: ReadingSession[];
   quotes: BookQuote[];
   challenges: AnnualChallenge[];
+  recommendations: MonthlyRecommendation[];
   onOpenSearch: () => void;
   onSelectBook: (book: BookEntry) => void;
   onOpenProgress: (book: BookEntry) => void;
+  onAcceptRecommendation: (rec: MonthlyRecommendation, status: ReadingStatus) => BookEntry;
   onNavigate: (tab: ActiveTab) => void;
 }
 
@@ -59,15 +66,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   sessions,
   quotes,
   challenges,
+  recommendations,
   onOpenSearch,
   onSelectBook,
   onOpenProgress,
+  onAcceptRecommendation,
   onNavigate,
 }) => {
-  const currentYear = new Date().getFullYear();
-  const activeChallenge: AnnualChallenge = challenges.find((c) => c.year === currentYear) || {
-    id: `chal-${currentYear}`,
-    year: currentYear,
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const nextYear = currentYear + 1;
+  const [challengeYear, setChallengeYear] = useState<number>(
+    now.getMonth() === 11 ? nextYear : currentYear
+  );
+
+  const activeChallenge: AnnualChallenge = challenges.find((c) => c.year === challengeYear) || {
+    id: `chal-${challengeYear}`,
+    year: challengeYear,
     targetBooks: 24,
     targetPages: 8000,
     dailyPagesGoal: 25,
@@ -77,6 +92,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const pace = computeChallengePace(books, sessions, activeChallenge);
   const streak = computeReadingStreak(sessions);
   const heatmap = buildReadingHeatmap(sessions, 18);
+
+  const thisMonth = currentMonthKey();
+  const activeMonthPicks = recommendations
+    .filter((r) => r.status === 'suggested' || r.status === 'saved_for_later')
+    .sort((a, b) => {
+      // Prioritize current month, then latest month, then priority
+      const aCurr = a.month === thisMonth ? 0 : 1;
+      const bCurr = b.month === thisMonth ? 0 : 1;
+      if (aCurr !== bCurr) return aCurr - bCurr;
+      if (a.month !== b.month) return b.month.localeCompare(a.month);
+      return (a.priority ?? 99) - (b.priority ?? 99);
+    })
+    .slice(0, 3);
+  const spotlightMonthLabel = activeMonthPicks[0]?.month
+    ? formatMonthLabel(activeMonthPicks[0].month)
+    : formatMonthLabel(thisMonth);
 
   const currentlyReading = books.filter((b) => b.status === 'currently_reading');
   const wantToRead = books.filter((b) => b.status === 'want_to_read').slice(0, 6);
@@ -217,36 +248,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </section>
 
         {/* Annual Challenge Progress Ring */}
-        <section
-          onClick={() => onNavigate('challenges')}
-          className="shelf-card p-5 flex flex-col justify-between cursor-pointer hover:border-terracotta/40 transition-colors"
-        >
-          <div className="flex items-center justify-between">
+        <section className="shelf-card p-5 flex flex-col justify-between hover:border-terracotta/40 transition-colors">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Target className="w-4 h-4 text-amberbook dark:text-amberbook-light" />
-              <h2 className="font-serif text-lg font-bold">{currentYear} Challenge</h2>
+              <h2 className="font-serif text-lg font-bold">{challengeYear} Challenge</h2>
             </div>
-            <span
-              className={`shelf-pill text-[11px] font-mono font-semibold ${
-                pace.paceStatus === 'completed' || pace.paceStatus === 'ahead'
-                  ? 'bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light'
+            <div className="flex items-center gap-1">
+              {now.getMonth() === 11 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setChallengeYear((y) => (y === nextYear ? currentYear : nextYear))
+                  }
+                  className="px-2 py-0.5 rounded-md bg-parchment-200 dark:bg-espresso-800 text-[10px] font-mono text-ink-muted hover:text-terracotta"
+                  title="Switch between 2027 and 2026 challenge"
+                >
+                  {challengeYear === nextYear ? `${currentYear}` : `${nextYear} ✦`}
+                </button>
+              )}
+              <span
+                className={`shelf-pill text-[11px] font-mono font-semibold ${
+                  pace.paceStatus === 'completed' || pace.paceStatus === 'ahead'
+                    ? 'bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light'
+                    : pace.paceStatus === 'behind'
+                    ? 'bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light'
+                    : 'bg-amberbook-soft dark:bg-amberbook/20 text-amberbook dark:text-amberbook-light'
+                }`}
+              >
+                {pace.paceStatus === 'upcoming'
+                  ? `In ${pace.daysUntilStart}d`
+                  : pace.paceStatus === 'completed'
+                  ? 'Goal Met!'
+                  : pace.paceStatus === 'ahead'
+                  ? `${Math.abs(pace.deltaBooks)} ahead`
                   : pace.paceStatus === 'behind'
-                  ? 'bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light'
-                  : 'bg-amberbook-soft dark:bg-amberbook/20 text-amberbook dark:text-amberbook-light'
-              }`}
-            >
-              {pace.paceStatus === 'completed'
-                ? 'Goal Met!'
-                : pace.paceStatus === 'ahead'
-                ? `${Math.abs(pace.deltaBooks)} ahead`
-                : pace.paceStatus === 'behind'
-                ? `${Math.abs(pace.deltaBooks)} behind`
-                : 'On track'}
-            </span>
+                  ? `${Math.abs(pace.deltaBooks)} behind`
+                  : 'On track'}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center justify-center py-4">
-            <div className="relative w-32 h-32 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => onNavigate('challenges')}
+            className="flex items-center justify-center py-4 group"
+          >
+            <div className="relative w-32 h-32 flex items-center justify-center group-hover:scale-[1.03] transition-transform">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
                 <circle
                   cx="50"
@@ -280,7 +328,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
             </div>
-          </div>
+          </button>
 
           <div className="space-y-1.5 pt-2 border-t border-parchment-300/70 dark:border-espresso-700/70 text-xs">
             <div className="flex items-center justify-between">
@@ -291,7 +339,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-ink-muted dark:text-[#A89989]">Pace needed</span>
+              <span className="text-ink-muted dark:text-[#A89989]">
+                {pace.paceStatus === 'upcoming' ? 'Target pace' : 'Pace needed'}
+              </span>
               <span className="font-mono font-semibold">
                 {pace.remainingBooks === 0
                   ? 'Done!'
@@ -301,6 +351,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Curated Monthly Recommendations Spotlight */}
+      <section className="shelf-card p-5 space-y-4 bg-gradient-to-r from-parchment-50 via-parchment-50 to-terracotta-soft/25 dark:from-espresso-900 dark:via-espresso-900 dark:to-terracotta/10">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-terracotta dark:text-terracotta-light" />
+            <h2 className="font-serif text-lg font-bold">
+              Curated For You · {spotlightMonthLabel}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('challenges')}
+            className="text-xs font-semibold text-terracotta dark:text-terracotta-light hover:underline inline-flex items-center gap-1"
+          >
+            All Picks & Agent Sync <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {activeMonthPicks.length === 0 ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-parchment-100/80 dark:bg-espresso-850 border border-dashed border-parchment-400 dark:border-espresso-700 text-xs">
+            <p className="text-ink-muted dark:text-[#B9AA9A]">
+              No picks in your <code className="font-mono">Recommendations</code> sheet for{' '}
+              {spotlightMonthLabel} yet. Point your curator agent at{' '}
+              <code className="font-mono">?action=agent_context</code> to populate personalized monthly picks here!
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('challenges')}
+              className="shelf-btn-secondary py-1.5 px-3 text-xs shrink-0"
+            >
+              Configure Picks
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {activeMonthPicks.map((rec) => {
+              const cover =
+                rec.coverUrl ||
+                (rec.isbn13 ? getOpenLibraryCoverUrl(rec.isbn13, 'L') : undefined);
+              return (
+                <div
+                  key={rec.id}
+                  className="p-3.5 rounded-2xl bg-parchment-50/90 dark:bg-espresso-850 border border-parchment-300/80 dark:border-espresso-700/80 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex gap-3">
+                    <BookCover
+                      title={rec.title}
+                      author={rec.authors[0]}
+                      coverUrl={cover}
+                      size="sm"
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="font-serif font-bold text-sm leading-snug line-clamp-2">
+                        {rec.title}
+                      </h3>
+                      <p className="text-[11px] text-ink-soft truncate">
+                        {rec.authors.join(', ')}
+                      </p>
+                      {rec.matchedChallenge && (
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-amberbook-soft dark:bg-amberbook/20 text-amberbook dark:text-amberbook-light text-[10px] font-semibold">
+                          {rec.matchedChallenge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {(rec.matchReason || rec.pitch) && (
+                    <p className="text-[11px] text-ink-muted dark:text-[#C5B7A7] line-clamp-2 leading-relaxed">
+                      {rec.matchReason || rec.pitch}
+                    </p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onAcceptRecommendation(rec, 'want_to_read')}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-terracotta hover:bg-terracotta-hover text-white text-[11px] font-semibold transition-colors"
+                    >
+                      + Want to Read
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAcceptRecommendation(rec, 'currently_reading')}
+                      className="py-1.5 px-2.5 rounded-lg bg-parchment-200 dark:bg-espresso-800 hover:bg-parchment-300 dark:hover:bg-espresso-700 text-[11px] font-semibold"
+                    >
+                      Start
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Middle Row: Daily Reading Streak & Heatmap + Featured Quote */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Barcode,
+  BookmarkPlus,
+  BookOpen,
   BookPlus,
   Camera,
   Check,
+  CheckCircle2,
+  Globe,
   Loader2,
   PenLine,
   Search,
@@ -17,29 +21,39 @@ import {
   FORMAT_LABELS,
   PRESET_GENRES,
   ReadingStatus,
+  SEARCH_LANGUAGE_OPTIONS,
   STATUS_LABELS,
 } from '../types';
 import { fetchOpenLibraryDescription, searchBooksHybrid } from '../services/bookApi';
+import { todayIsoDate } from '../utils/analytics';
 import { BookCover } from './BookCover';
+import { StarRating } from './StarRating';
 
 interface BookSearchModalProps {
   existingBooks: BookEntry[];
   defaultFormat: BookFormat;
+  defaultLanguage: string;
+  onChangeDefaultLanguage: (lang: string) => void;
   onClose: () => void;
   onAddBook: (
     result: BookSearchResult,
     options: { status: ReadingStatus; format: BookFormat; owned: boolean }
   ) => BookEntry;
+  onUpdateBook: (book: BookEntry) => void;
 }
 
 export const BookSearchModal: React.FC<BookSearchModalProps> = ({
   existingBooks,
   defaultFormat,
+  defaultLanguage,
+  onChangeDefaultLanguage,
   onClose,
   onAddBook,
+  onUpdateBook,
 }) => {
   const [tab, setTab] = useState<'search' | 'manual'>('search');
   const [query, setQuery] = useState('');
+  const [searchLanguage, setSearchLanguage] = useState<string>(defaultLanguage || 'en');
   const [results, setResults] = useState<BookSearchResult[]>([]);
   const [detectedIsbn, setDetectedIsbn] = useState<string | null>(null);
   const [sourcesUsed, setSourcesUsed] = useState<string[]>([]);
@@ -50,7 +64,7 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<ReadingStatus>('want_to_read');
   const [selectedFormat, setSelectedFormat] = useState<BookFormat>(defaultFormat);
   const [owned, setOwned] = useState(false);
-  const [addedKeys, setAddedKeys] = useState<Record<string, boolean>>({});
+  const [addedByKey, setAddedByKey] = useState<Record<string, string>>({});
   const [previewBook, setPreviewBook] = useState<BookSearchResult | null>(null);
 
   // Barcode scanner state
@@ -84,7 +98,10 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
       setIsSearching(true);
       setSearchError(null);
       try {
-        const res = await searchBooksHybrid(trimmed, controller.signal);
+        const res = await searchBooksHybrid(trimmed, {
+          language: searchLanguage,
+          signal: controller.signal,
+        });
         setResults(res.results);
         setDetectedIsbn(res.detectedIsbn);
         setSourcesUsed(res.sourcesUsed);
@@ -106,7 +123,7 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [query, searchLanguage]);
 
   // Enrich description when opening preview if missing
   useEffect(() => {
@@ -177,9 +194,13 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
     }
   };
 
-  const isAlreadyInLibrary = (item: BookSearchResult): boolean => {
-    if (addedKeys[item.key]) return true;
-    return existingBooks.some(
+  const findExistingBook = (item: BookSearchResult): BookEntry | undefined => {
+    const addedId = addedByKey[item.key];
+    if (addedId) {
+      const byId = existingBooks.find((b) => b.id === addedId);
+      if (byId) return byId;
+    }
+    return existingBooks.find(
       (b) =>
         (item.isbn13 && b.isbn13 === item.isbn13) ||
         (b.title.toLowerCase() === item.title.toLowerCase() &&
@@ -187,9 +208,47 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
     );
   };
 
-  const handleQuickAdd = (item: BookSearchResult) => {
-    onAddBook(item, { status: selectedStatus, format: selectedFormat, owned });
-    setAddedKeys((prev) => ({ ...prev, [item.key]: true }));
+  const handleQuickAdd = (item: BookSearchResult, status: ReadingStatus) => {
+    const created = onAddBook(item, { status, format: selectedFormat, owned });
+    setAddedByKey((prev) => ({ ...prev, [item.key]: created.id }));
+  };
+
+  const handleQuickSwitchStatus = (book: BookEntry, nextStatus: ReadingStatus) => {
+    const today = todayIsoDate();
+    const readCycles = [...(book.readCycles || [])];
+    let currentPage = book.currentPage;
+    let progressPercent = book.progressPercent;
+
+    if (nextStatus === 'finished') {
+      currentPage = book.pageCount || currentPage;
+      progressPercent = 100;
+      const openIdx = readCycles.findIndex((c) => !c.finishedAt);
+      if (openIdx >= 0) {
+        readCycles[openIdx] = { ...readCycles[openIdx], finishedAt: today };
+      } else if (!readCycles.some((c) => c.finishedAt)) {
+        readCycles.push({
+          id: `cyc-${Date.now().toString(36)}`,
+          startedAt: today,
+          finishedAt: today,
+          format: book.format,
+          rating: book.rating,
+        });
+      }
+    } else if (nextStatus === 'currently_reading' && !readCycles.some((c) => !c.finishedAt)) {
+      readCycles.push({
+        id: `cyc-${Date.now().toString(36)}`,
+        startedAt: today,
+        format: book.format,
+      });
+    }
+
+    onUpdateBook({
+      ...book,
+      status: nextStatus,
+      currentPage,
+      progressPercent,
+      readCycles,
+    });
   };
 
   const handleManualSubmit = (e: React.FormEvent) => {
@@ -263,23 +322,30 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
           </button>
         </div>
 
-        {/* Default Target Shelf / Format Bar */}
-        <div className="px-5 py-3 bg-parchment-200/50 dark:bg-espresso-850 border-b border-parchment-300/80 dark:border-espresso-700/80 flex flex-wrap items-center gap-2.5 text-xs">
-          <span className="font-mono uppercase tracking-wider text-[10px] font-semibold text-ink-soft">
-            Add as:
-          </span>
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value as ReadingStatus)}
-            className="px-2.5 py-1.5 rounded-lg bg-parchment-50 dark:bg-espresso-900 border border-parchment-300 dark:border-espresso-700 font-medium text-xs"
-          >
-            {(Object.keys(STATUS_LABELS) as ReadingStatus[]).map((st) => (
-              <option key={st} value={st}>
-                {STATUS_LABELS[st]}
-              </option>
-            ))}
-          </select>
+        {/* Format & Ownership Bar */}
+        <div className="px-5 py-2.5 bg-parchment-200/50 dark:bg-espresso-850 border-b border-parchment-300/80 dark:border-espresso-700/80 flex flex-wrap items-center gap-2.5 text-xs">
+          {tab === 'manual' && (
+            <>
+              <span className="font-mono uppercase tracking-wider text-[10px] font-semibold text-ink-soft">
+                Shelf:
+              </span>
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value as ReadingStatus)}
+                className="px-2.5 py-1.5 rounded-lg bg-parchment-50 dark:bg-espresso-900 border border-parchment-300 dark:border-espresso-700 font-medium text-xs"
+              >
+                {(Object.keys(STATUS_LABELS) as ReadingStatus[]).map((st) => (
+                  <option key={st} value={st}>
+                    {STATUS_LABELS[st]}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
 
+          <span className="font-mono uppercase tracking-wider text-[10px] font-semibold text-ink-soft">
+            Format:
+          </span>
           <select
             value={selectedFormat}
             onChange={(e) => setSelectedFormat(e.target.value as BookFormat)}
@@ -291,6 +357,27 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
               </option>
             ))}
           </select>
+
+          {tab === 'search' && (
+            <div className="inline-flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-terracotta dark:text-terracotta-light" />
+              <select
+                value={searchLanguage}
+                onChange={(e) => {
+                  setSearchLanguage(e.target.value);
+                  onChangeDefaultLanguage(e.target.value);
+                }}
+                aria-label="Search language"
+                className="px-2.5 py-1.5 rounded-lg bg-parchment-50 dark:bg-espresso-900 border border-parchment-300 dark:border-espresso-700 font-medium text-xs"
+              >
+                {SEARCH_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <label className="inline-flex items-center gap-1.5 cursor-pointer ml-auto select-none font-medium text-ink-muted dark:text-[#C5B7A7]">
             <input
@@ -431,21 +518,77 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
                         {previewBook.description}
                       </p>
                     )}
-                    <div className="pt-2">
-                      {isAlreadyInLibrary(previewBook) ? (
-                        <span className="shelf-pill bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light px-3 py-1.5">
-                          <Check className="w-4 h-4" /> Added to your Shelf
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleQuickAdd(previewBook)}
-                          className="shelf-btn-primary"
-                        >
-                          <BookPlus className="w-4 h-4" />
-                          <span>Add to {STATUS_LABELS[selectedStatus]}</span>
-                        </button>
-                      )}
+                    <div className="pt-2 space-y-2.5">
+                      {(() => {
+                        const existing = findExistingBook(previewBook);
+                        if (existing) {
+                          return (
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="shelf-pill bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light px-3 py-1.5 font-semibold">
+                                <Check className="w-4 h-4" />
+                                {existing.status === 'finished'
+                                  ? 'Read'
+                                  : STATUS_LABELS[existing.status]}
+                              </span>
+                              <select
+                                value={existing.status}
+                                onChange={(e) =>
+                                  handleQuickSwitchStatus(
+                                    existing,
+                                    e.target.value as ReadingStatus
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-parchment-200 dark:bg-espresso-800 text-xs font-medium"
+                              >
+                                <option value="want_to_read">Want to Read</option>
+                                <option value="currently_reading">Currently Reading</option>
+                                <option value="finished">Read</option>
+                                <option value="paused">Paused</option>
+                                <option value="dnf">Did Not Finish</option>
+                              </select>
+                              {existing.status === 'finished' && (
+                                <div className="flex items-center gap-1.5 pl-1">
+                                  <span className="text-[11px] font-mono text-ink-soft">Rate:</span>
+                                  <StarRating
+                                    value={existing.rating}
+                                    onChange={(val) => onUpdateBook({ ...existing, rating: val })}
+                                    size="sm"
+                                    showNumeric
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(previewBook, 'want_to_read')}
+                              className="shelf-btn-primary text-xs py-2"
+                            >
+                              <BookmarkPlus className="w-4 h-4" />
+                              <span>Want to Read</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(previewBook, 'finished')}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sage hover:bg-[#325747] text-white font-semibold text-xs shadow-sm active:scale-[0.98] transition-all"
+                            >
+                              <CheckCircle2 className="w-4 h-4" />
+                              <span>Read</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(previewBook, 'currently_reading')}
+                              className="shelf-btn-secondary text-xs py-2"
+                            >
+                              <BookOpen className="w-4 h-4" />
+                              <span>Reading</span>
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -469,62 +612,112 @@ export const BookSearchModal: React.FC<BookSearchModalProps> = ({
             ) : results.length > 0 ? (
               <div className="divide-y divide-parchment-300/70 dark:divide-espresso-700/70">
                 {results.map((item) => {
-                  const alreadyAdded = isAlreadyInLibrary(item);
+                  const existing = findExistingBook(item);
                   return (
                     <div
                       key={item.key}
-                      className="py-3.5 flex items-center gap-4 group"
+                      className="py-3.5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 group"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setPreviewBook(item)}
-                        className="shrink-0 hover:scale-[1.03] transition-transform"
-                      >
-                        <BookCover
-                          title={item.title}
-                          author={item.authors[0]}
-                          coverUrl={item.coverUrl}
-                          size="sm"
-                        />
-                      </button>
+                      <div className="flex items-center gap-3.5 flex-1 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBook(item)}
+                          className="shrink-0 hover:scale-[1.03] transition-transform"
+                        >
+                          <BookCover
+                            title={item.title}
+                            author={item.authors[0]}
+                            coverUrl={item.coverUrl}
+                            size="sm"
+                          />
+                        </button>
 
-                      <div
-                        className="flex-1 min-w-0 cursor-pointer"
-                        onClick={() => setPreviewBook(item)}
-                      >
-                        <h4 className="font-serif font-semibold text-base leading-snug truncate group-hover:text-terracotta dark:group-hover:text-terracotta-light transition-colors">
-                          {item.title}
-                        </h4>
-                        <p className="text-xs text-ink-muted dark:text-[#B9AA9A] truncate">
-                          {item.authors.join(', ')}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] font-mono text-ink-soft">
-                          {item.publishedYear && <span>{item.publishedYear}</span>}
-                          {item.pageCount && <span>• {item.pageCount}p</span>}
-                          {item.isbn13 && <span>• {item.isbn13}</span>}
-                          {item.genres[0] && (
-                            <span className="px-1.5 py-0.5 rounded bg-parchment-200 dark:bg-espresso-800 text-[10px]">
-                              {item.genres[0]}
-                            </span>
-                          )}
+                        <div
+                          className="flex-1 min-w-0 cursor-pointer"
+                          onClick={() => setPreviewBook(item)}
+                        >
+                          <h4 className="font-serif font-semibold text-base leading-snug truncate group-hover:text-terracotta dark:group-hover:text-terracotta-light transition-colors">
+                            {item.title}
+                          </h4>
+                          <p className="text-xs text-ink-muted dark:text-[#B9AA9A] truncate">
+                            {item.authors.join(', ')}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] font-mono text-ink-soft">
+                            {item.publishedYear && <span>{item.publishedYear}</span>}
+                            {item.pageCount && <span>• {item.pageCount}p</span>}
+                            {item.isbn13 && <span>• {item.isbn13}</span>}
+                            {item.language && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] uppercase font-semibold ${
+                                  item.language !== 'en'
+                                    ? 'bg-amberbook-soft dark:bg-amberbook/20 text-amberbook dark:text-amberbook-light'
+                                    : 'bg-parchment-200 dark:bg-espresso-800 text-ink-soft'
+                                }`}
+                              >
+                                {item.language}
+                              </span>
+                            )}
+                            {item.genres[0] && (
+                              <span className="px-1.5 py-0.5 rounded bg-parchment-200 dark:bg-espresso-800 text-[10px]">
+                                {item.genres[0]}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="shrink-0">
-                        {alreadyAdded ? (
-                          <span className="shelf-pill bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light px-3 py-1.5">
-                            <Check className="w-3.5 h-3.5" />
-                            <span>On Shelf</span>
-                          </span>
+                      <div className="shrink-0 flex flex-wrap items-center gap-1.5 sm:justify-end">
+                        {existing ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {existing.status === 'finished' && (
+                              <StarRating
+                                value={existing.rating}
+                                onChange={(val) => onUpdateBook({ ...existing, rating: val })}
+                                size="xs"
+                                showNumeric
+                              />
+                            )}
+                            <span className="shelf-pill bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light px-2.5 py-1 font-semibold">
+                              <Check className="w-3.5 h-3.5" />
+                              <span>
+                                {existing.status === 'finished'
+                                  ? 'Read'
+                                  : existing.status === 'currently_reading'
+                                  ? 'Reading'
+                                  : STATUS_LABELS[existing.status]}
+                              </span>
+                            </span>
+                          </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickAdd(item)}
-                            className="shelf-btn-primary text-xs px-3.5 py-2"
-                          >
-                            <BookPlus className="w-3.5 h-3.5" />
-                            <span>Add</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(item, 'want_to_read')}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-terracotta hover:bg-terracotta-hover dark:bg-terracotta-light dark:hover:bg-terracotta text-white font-semibold text-xs shadow-sm active:scale-[0.98] transition-all"
+                              title="Add to Want to Read"
+                            >
+                              <BookmarkPlus className="w-3.5 h-3.5" />
+                              <span>Want to Read</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(item, 'finished')}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sage hover:bg-[#325747] text-white font-semibold text-xs shadow-sm active:scale-[0.98] transition-all"
+                              title="Mark as already Read"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Read</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAdd(item, 'currently_reading')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-parchment-200/90 hover:bg-parchment-300 dark:bg-espresso-800 dark:hover:bg-espresso-700 text-ink dark:text-[#F5EDE2] font-medium text-xs border border-parchment-300 dark:border-espresso-700 active:scale-[0.98] transition-all"
+                              title="Start reading now"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              <span className="hidden md:inline">Reading</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>

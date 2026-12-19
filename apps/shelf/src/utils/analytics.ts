@@ -14,6 +14,19 @@ export function todayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function currentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function formatMonthLabel(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m) return monthKey;
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
 export function formatShortDate(isoDate?: string): string {
   if (!isoDate) return '';
   const parts = isoDate.slice(0, 10).split('-').map(Number);
@@ -71,7 +84,8 @@ export interface ChallengePaceSummary {
   percentComplete: number;
   expectedByToday: number;
   deltaBooks: number; // positive = ahead, negative = behind
-  paceStatus: 'ahead' | 'on_track' | 'behind' | 'completed';
+  paceStatus: 'ahead' | 'on_track' | 'behind' | 'completed' | 'upcoming';
+  daysUntilStart: number;
   pagesReadThisYear: number;
   targetPages?: number;
   booksPerMonthNeeded: number;
@@ -108,10 +122,16 @@ export function computeChallengePace(
   const totalDays = Math.round((endOfYear.getTime() - startOfYear.getTime()) / 86400000) + 1;
 
   let dayOfYear: number;
+  let daysUntilStart = 0;
   if (year < currentYear) {
     dayOfYear = totalDays;
   } else if (year > currentYear) {
     dayOfYear = 0;
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    daysUntilStart = Math.max(
+      1,
+      Math.ceil((startOfYear.getTime() - todayMidnight.getTime()) / 86400000)
+    );
   } else {
     dayOfYear = Math.max(
       1,
@@ -123,13 +143,15 @@ export function computeChallengePace(
   const expectedByToday = (targetBooks * dayOfYear) / totalDays;
   const deltaBooks = Math.round((booksCompleted - expectedByToday) * 10) / 10;
   const remainingBooks = Math.max(0, targetBooks - booksCompleted);
-  const monthsRemaining = Math.max(0.25, daysLeftInYear / 30.4375);
+  const monthsRemaining = year > currentYear ? 12 : Math.max(0.25, daysLeftInYear / 30.4375);
   const booksPerMonthNeeded =
     remainingBooks === 0 ? 0 : Math.round((remainingBooks / monthsRemaining) * 10) / 10;
 
   let paceStatus: ChallengePaceSummary['paceStatus'];
   if (booksCompleted >= targetBooks) {
     paceStatus = 'completed';
+  } else if (year > currentYear) {
+    paceStatus = 'upcoming';
   } else if (deltaBooks >= 0.5) {
     paceStatus = 'ahead';
   } else if (deltaBooks <= -0.75) {
@@ -146,6 +168,7 @@ export function computeChallengePace(
     expectedByToday: Math.round(expectedByToday * 10) / 10,
     deltaBooks,
     paceStatus,
+    daysUntilStart,
     pagesReadThisYear,
     targetPages: challenge.targetPages,
     booksPerMonthNeeded,

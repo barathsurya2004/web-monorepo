@@ -4,6 +4,7 @@ import {
   BookQuote,
   CustomChallenge,
   CustomList,
+  MonthlyRecommendation,
   ReadingSession,
   ShelfDataSnapshot,
   ShelfSettings,
@@ -99,6 +100,7 @@ export function getActiveSyncMode(): SyncMode {
 
 export function createDefaultSnapshot(): ShelfDataSnapshot {
   const year = new Date().getFullYear();
+  const nextYear = year + 1;
   const nowIso = new Date().toISOString();
   return {
     books: [],
@@ -128,6 +130,15 @@ export function createDefaultSnapshot(): ShelfDataSnapshot {
     quotes: [],
     challenges: [
       {
+        id: `chal-${nextYear}`,
+        year: nextYear,
+        targetBooks: 24,
+        targetPages: 8000,
+        dailyPagesGoal: 25,
+        dailyMinutesGoal: 30,
+        updatedAt: nowIso,
+      },
+      {
         id: `chal-${year}`,
         year,
         targetBooks: 24,
@@ -138,11 +149,13 @@ export function createDefaultSnapshot(): ShelfDataSnapshot {
       },
     ],
     goals: [],
+    recommendations: [],
     settings: {
       userName: ENV_USER_NAME,
       theme: 'light',
       defaultFormat: 'physical',
       showSubRatings: true,
+      searchLanguage: 'en',
     },
     updatedAt: nowIso,
   };
@@ -165,6 +178,9 @@ export function readLocalSnapshot(): ShelfDataSnapshot {
           ? parsed.challenges
           : defaults.challenges,
       goals: Array.isArray(parsed.goals) ? parsed.goals : defaults.goals,
+      recommendations: Array.isArray(parsed.recommendations)
+        ? parsed.recommendations
+        : defaults.recommendations,
       settings: {
         ...defaults.settings,
         ...(parsed.settings || {}),
@@ -259,6 +275,7 @@ export async function verifyAndUnlockSheets(
         ? data.challenges
         : defaults.challenges,
     goals: Array.isArray(data.goals) ? data.goals : [],
+    recommendations: Array.isArray(data.recommendations) ? data.recommendations : [],
     settings: {
       ...defaults.settings,
       ...(data.settings || {}),
@@ -286,6 +303,7 @@ export async function fetchSheetsBootstrap(refresh = false): Promise<ShelfDataSn
         ? data.challenges
         : defaults.challenges,
     goals: Array.isArray(data.goals) ? data.goals : [],
+    recommendations: Array.isArray(data.recommendations) ? data.recommendations : [],
     settings: {
       ...defaults.settings,
       ...(data.settings || {}),
@@ -310,6 +328,11 @@ export const remoteSync = {
   upsertChallenge: (challenge: AnnualChallenge) => callAppsScriptPost('upsert_challenge', challenge),
   upsertGoal: (goal: CustomChallenge) => callAppsScriptPost('upsert_goal', goal),
   deleteGoal: (id: string) => callAppsScriptPost('delete_goal', { id }),
+  upsertRecommendation: (rec: MonthlyRecommendation) =>
+    callAppsScriptPost('upsert_recommendation', rec),
+  deleteRecommendation: (id: string) => callAppsScriptPost('delete_recommendation', { id }),
+  replaceMonthRecommendations: (month: string, recommendations: MonthlyRecommendation[]) =>
+    callAppsScriptPost('replace_month_recommendations', { month, recommendations }),
   updateSettings: (settings: ShelfSettings) => callAppsScriptPost('update_settings', settings),
   bulkImport: (payload: Partial<ShelfDataSnapshot>) => callAppsScriptPost('bulk_import', payload),
 };

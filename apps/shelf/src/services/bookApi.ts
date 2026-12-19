@@ -1,7 +1,32 @@
-import { BookSearchResult } from '../types';
+import { BookSearchResult, SEARCH_LANGUAGE_OPTIONS } from '../types';
 import { cleanIsbn, detectIsbnQuery, getOpenLibraryCoverUrl, isbn10To13 } from '../utils/isbn';
 
 const GOOGLE_BOOKS_API_KEY = (import.meta.env?.VITE_GOOGLE_BOOKS_API_KEY || '').trim();
+
+const OL_TO_ISO2: Record<string, string> = {
+  eng: 'en',
+  tam: 'ta',
+  hin: 'hi',
+  jpn: 'ja',
+  spa: 'es',
+  fre: 'fr',
+  fra: 'fr',
+  ger: 'de',
+  deu: 'de',
+  kor: 'ko',
+  ita: 'it',
+  por: 'pt',
+};
+
+function normalizeLangCode(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const lower = raw.toLowerCase().trim().split(/[-_]/)[0];
+  return OL_TO_ISO2[lower] || lower;
+}
+
+function getOpenLibraryLangCode(iso2: string): string | undefined {
+  return SEARCH_LANGUAGE_OPTIONS.find((l) => l.code === iso2)?.olCode;
+}
 
 interface GoogleVolumeInfo {
   title?: string;
@@ -109,11 +134,11 @@ function mapGoogleBook(item: GoogleBookItem): BookSearchResult | null {
     publishedYear: parseYear(info.publishedDate),
     publisher: info.publisher?.trim(),
     genres: normalizeGenres(info.categories),
-    language: info.language,
+    language: normalizeLangCode(info.language),
   };
 }
 
-function mapOpenLibraryDoc(doc: OpenLibraryDoc): BookSearchResult | null {
+function mapOpenLibraryDoc(doc: OpenLibraryDoc, preferredLang?: string): BookSearchResult | null {
   if (!doc.title) return null;
   const isbns = (doc.isbn || []).map(cleanIsbn);
   const isbn13 = isbns.find((i) => i.length === 13);
@@ -125,6 +150,16 @@ function mapOpenLibraryDoc(doc: OpenLibraryDoc): BookSearchResult | null {
     : resolvedIsbn13
     ? getOpenLibraryCoverUrl(resolvedIsbn13, 'L')
     : undefined;
+
+  const normalizedLangs = (doc.language || [])
+    .map((l) => normalizeLangCode(l))
+    .filter((l): l is string => Boolean(l));
+
+  // If a preferred language is active and this OL work lists that language, preserve it as primary
+  const resolvedLang =
+    preferredLang && preferredLang !== 'all' && normalizedLangs.includes(preferredLang)
+      ? preferredLang
+      : normalizedLangs[0];
 
   return {
     key: resolvedIsbn13 || `ol:${doc.key || doc.title}`,
@@ -143,17 +178,25 @@ function mapOpenLibraryDoc(doc: OpenLibraryDoc): BookSearchResult | null {
     publishedYear: parseYear(doc.first_publish_year),
     publisher: doc.publisher?.[0]?.trim(),
     genres: normalizeGenres(doc.subject?.slice(0, 6)),
-    language: doc.language?.[0],
+    language: resolvedLang,
   };
 }
 
-async function searchGoogleBooks(query: string, isIsbn: boolean, signal?: AbortSignal): Promise<BookSearchResult[]> {
+async function searchGoogleBooks(
+  query: string,
+  isIsbn: boolean,
+  language: string,
+  signal?: AbortSignal
+): Promise<BookSearchResult[]> {
   const qParam = isIsbn ? `isbn:${query}` : query;
   const params = new URLSearchParams({
     q: qParam,
-    maxResults: isIsbn ? '5' : '12',
+    maxResults: isIsbn ? '5' : '15',
     printType: 'books',
   });
+  if (!isIsbn && language && language !== 'all') {
+    params.set('langRestrict', language);
+  }
   if (GOOGLE_BOOKS_API_KEY) {
     params.set('key', GOOGLE_BOOKS_API_KEY);
   }
@@ -166,19 +209,34 @@ async function searchGoogleBooks(query: string, isIsbn: boolean, signal?: AbortS
   }
   const data = await res.json();
   const items: GoogleBookItem[] = Array.isArray(data?.items) ? data.items : [];
-  return items.map(mapGoogleBook).filter((b): b is BookSearchResult => b !== null);
+  const mapped = items.map(mapGoogleBook).filter((b): b is BookSearchResult => b !== null);
+
+  // Guard against occasional Google Books results that ignore langRestrict
+  if (!isIsbn && language && language !== 'all') {
+    return mapped.filter((b) => !b.language || b.language === language);
+  }
+  return mapped;
 }
 
-async function searchOpenLibrary(query: string, isIsbn: boolean, signal?: AbortSignal): Promise<BookSearchResult[]> {
+async function searchOpenLibrary(
+  query: string,
+  isIsbn: boolean,
+  language: string,
+  signal?: AbortSignal
+): Promise<BookSearchResult[]> {
   const params = new URLSearchParams({
-    limit: isIsbn ? '5' : '12',
+    limit: isIsbn ? '5' : '15',
     fields:
       'key,title,subtitle,author_name,first_publish_year,publisher,number_of_pages_median,isbn,cover_i,subject,language',
   });
   if (isIsbn) {
     params.set('isbn', query);
   } else {
+    const olLang = language && language !== 'all' ? getOpenLibraryLangCode(language) : undefined;
     params.set('q', query);
+    if (olLang) {
+      params.set('language', olLang);
+    }
   }
 
   const res = await fetch(`https://openlibrary.org/search.json?${params.toString()}`, {
@@ -189,7 +247,14 @@ async function searchOpenLibrary(query: string, isIsbn: boolean, signal?: AbortS
   }
   const data = await res.json();
   const docs: OpenLibraryDoc[] = Array.isArray(data?.docs) ? data.docs : [];
-  return docs.map(mapOpenLibraryDoc).filter((b): b is BookSearchResult => b !== null);
+  const mapped = docs
+    .map((d) => mapOpenLibraryDoc(d, language))
+    .filter((b): b is BookSearchResult => b !== null);
+
+  if (!isIsbn && language && language !== 'all') {
+    return mapped.filter((b) => !b.language || b.language === language);
+  }
+  return mapped;
 }
 
 /**
@@ -249,20 +314,22 @@ export interface SearchBooksResponse {
  */
 export async function searchBooksHybrid(
   rawQuery: string,
-  signal?: AbortSignal
+  options?: { language?: string; signal?: AbortSignal }
 ): Promise<SearchBooksResponse> {
   const trimmed = rawQuery.trim();
   if (!trimmed) {
     return { results: [], detectedIsbn: null, sourcesUsed: [], warnings: [] };
   }
 
+  const language = options?.language || 'en';
+  const signal = options?.signal;
   const detectedIsbn = detectIsbnQuery(trimmed);
   const query = detectedIsbn || trimmed;
   const isIsbn = Boolean(detectedIsbn);
 
   const [gbOutcome, olOutcome] = await Promise.allSettled([
-    searchGoogleBooks(query, isIsbn, signal),
-    searchOpenLibrary(query, isIsbn, signal),
+    searchGoogleBooks(query, isIsbn, language, signal),
+    searchOpenLibrary(query, isIsbn, language, signal),
   ]);
 
   const sourcesUsed: string[] = [];

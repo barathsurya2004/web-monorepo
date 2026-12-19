@@ -1,20 +1,18 @@
 /**
- * Shelf — Personal Reading Library Google Apps Script v1
- * Single-user, 2-way Google Sheets backend (same architecture as Penne Dashboard).
+ * Shelf — Personal Reading Library Google Apps Script v2
+ * Single-user, 2-way Google Sheets backend + External AI Recommender Agent API.
  *
- * Setup Steps:
- * 1. Create a new private Google Sheet (e.g. "Shelf Reading Library").
- * 2. Open Extensions -> Apps Script -> paste this file into Code.gs -> Save.
- * 3. Go to Project Settings -> Script Properties -> Add property:
- *      Property: API_KEY
- *      Value:    shelf_your_secret_key_here
- * 4. In the editor, select `setupSheetSchema` from the function dropdown and click Run once
- *    (creates all 7 tabs, headers, and default settings safely).
- * 5. Click Deploy -> New deployment -> Web app:
- *      - Execute as: Me
- *      - Who has access: Anyone
- *    Copy the Web App URL (ends with /exec) into apps/shelf/.env (VITE_APPS_SCRIPT_URL)
- *    or paste it in Shelf -> Settings -> Google Sheets Sync.
+ * Setup / Upgrade Steps:
+ * 1. Open Extensions -> Apps Script -> paste this file into Code.gs -> Save.
+ * 2. Ensure Project Settings -> Script Properties has `API_KEY`.
+ * 3. Select `setupSheetSchema` and click Run once (safely adds `Recommendations` tab + 2027 challenge).
+ * 4. Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
+ *
+ * External Curator Agent Endpoints:
+ *   GET  ?action=agent_context&key=API_KEY
+ *        -> Compact LLM-ready reading history, ratings, preferences, active goals & past picks.
+ *   POST { key, action: "replace_month_recommendations", payload: { month: "2027-01", recommendations: [...] } }
+ *        -> Publishes monthly recommendations directly into the `Recommendations` tab.
  */
 
 const CACHE_TTL_SECONDS = 300; // 5 minutes versioned cache
@@ -110,6 +108,29 @@ const GOALS_HEADERS = [
 
 const SETTINGS_HEADERS = ['Key', 'Value'];
 
+const RECOMMENDATIONS_HEADERS = [
+  'ID',
+  'Month',
+  'Title',
+  'Subtitle',
+  'Authors',
+  'ISBN13',
+  'Cover URL',
+  'Page Count',
+  'Published Year',
+  'Genres',
+  'Mood Tags',
+  'Pitch',
+  'Match Reason',
+  'Matched Challenge',
+  'Priority',
+  'Status',
+  'Source Agent',
+  'Book ID',
+  'Created At',
+  'Updated At',
+];
+
 // ============================================================================
 // ONE-CLICK SCHEMA SETUP (Run once from Apps Script Editor)
 // ============================================================================
@@ -123,6 +144,7 @@ function setupSheetSchema() {
   ensureSheetWithHeaders(ss, 'Quotes', QUOTES_HEADERS);
   const challengesSheet = ensureSheetWithHeaders(ss, 'Challenges', CHALLENGES_HEADERS);
   ensureSheetWithHeaders(ss, 'Goals', GOALS_HEADERS);
+  ensureSheetWithHeaders(ss, 'Recommendations', RECOMMENDATIONS_HEADERS);
   const settingsSheet = ensureSheetWithHeaders(ss, 'Settings', SETTINGS_HEADERS);
 
   // Upsert default settings without overwriting existing user preferences
@@ -131,6 +153,7 @@ function setupSheetSchema() {
     ['THEME', 'light'],
     ['DEFAULT_FORMAT', 'physical'],
     ['SHOW_SUB_RATINGS', 'TRUE'],
+    ['SEARCH_LANGUAGE', 'en'],
   ];
   const sHeaders = getHeaders(settingsSheet, Math.max(2, settingsSheet.getLastColumn()));
   defaultSettings.forEach(function (pair) {
@@ -139,12 +162,15 @@ function setupSheetSchema() {
     }
   });
 
-  // Seed current year challenge if Challenges sheet is empty
-  if (challengesSheet.getLastRow() < 2) {
-    const year = new Date().getFullYear();
-    const nowIso = new Date().toISOString();
-    challengesSheet.appendRow(['chal-' + year, year, 24, 8000, 25, 30, nowIso]);
-  }
+  // Seed current year & next year (e.g. 2026 & 2027) challenges if missing
+  const nowYear = new Date().getFullYear();
+  const cHeaders = getHeaders(challengesSheet, Math.max(CHALLENGES_HEADERS.length, challengesSheet.getLastColumn()));
+  [nowYear, nowYear + 1].forEach(function (yr) {
+    const id = 'chal-' + yr;
+    if (!findRowByColumn(challengesSheet, cHeaders, 'ID', id)) {
+      challengesSheet.appendRow([id, yr, 24, 8000, 25, 30, new Date().toISOString()]);
+    }
+  });
 
   // Seed one starter list if Lists sheet is empty
   if (listsSheet.getLastRow() < 2) {
@@ -194,6 +220,8 @@ function doGet(e) {
     let result;
     if (action === 'ping') {
       result = { ok: true, spreadsheetName: ss.getName(), updatedAt: new Date().toISOString() };
+    } else if (action === 'agent_context') {
+      result = buildAgentContext(ss);
     } else {
       result = getBootstrapData(ss);
     }
@@ -263,6 +291,15 @@ function doPost(e) {
       case 'delete_goal':
         result = handleDeleteById(ss, 'Goals', payload.id);
         break;
+      case 'upsert_recommendation':
+        result = handleUpsertRecommendation(ss, payload);
+        break;
+      case 'delete_recommendation':
+        result = handleDeleteById(ss, 'Recommendations', payload.id);
+        break;
+      case 'replace_month_recommendations':
+        result = handleReplaceMonthRecommendations(ss, payload);
+        break;
       case 'update_settings':
         result = handleUpdateSettings(ss, payload);
         break;
@@ -298,7 +335,78 @@ function getBootstrapData(ss) {
     quotes: readSheetAsObjects(ss, 'Quotes').map(deserializeQuoteRow),
     challenges: readSheetAsObjects(ss, 'Challenges').map(deserializeChallengeRow),
     goals: readSheetAsObjects(ss, 'Goals').map(deserializeGoalRow),
+    recommendations: readSheetAsObjects(ss, 'Recommendations').map(deserializeRecommendationRow),
     settings: readSettingsMap(ss),
+  };
+}
+
+/**
+ * Compact LLM-ready context payload for an external recommendation agent.
+ * Call: GET <WEB_APP_URL>?action=agent_context&key=<API_KEY>
+ */
+function buildAgentContext(ss) {
+  const data = getBootstrapData(ss);
+  const now = new Date();
+  const currentMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+
+  const genreCounts = {};
+  const moodCounts = {};
+  const lovedBooks = [];
+  const dislikedBooks = [];
+  const currentlyReading = [];
+  const wantToRead = [];
+  const finishedHistory = [];
+
+  data.books.forEach(function (b) {
+    const compact = {
+      title: b.title,
+      authors: b.authors,
+      isbn13: b.isbn13,
+      rating: b.rating,
+      genres: b.genres,
+      moodTags: b.moodTags,
+      pageCount: b.pageCount,
+      publishedYear: b.publishedYear,
+      format: b.format,
+      owned: b.owned,
+      review: b.review,
+    };
+
+    if (b.status === 'currently_reading') currentlyReading.push(compact);
+    else if (b.status === 'want_to_read') wantToRead.push(compact);
+    else if (b.status === 'finished') finishedHistory.push(compact);
+
+    if (b.rating && b.rating >= 4) {
+      lovedBooks.push(compact);
+      (b.genres || []).forEach(function (g) { genreCounts[g] = (genreCounts[g] || 0) + 1; });
+      (b.moodTags || []).forEach(function (m) { moodCounts[m] = (moodCounts[m] || 0) + 1; });
+    } else if ((b.rating && b.rating <= 2.5) || b.status === 'dnf') {
+      dislikedBooks.push(compact);
+    }
+  });
+
+  return {
+    generatedAt: now.toISOString(),
+    userName: data.settings.userName || 'Barath',
+    currentMonth: currentMonth,
+    instructions:
+      'Use this reading history and active challenges to suggest 3-6 personalized books for the target month. Avoid repeating books already in finishedHistory, currentlyReading, wantToRead, or dismissed recommendations. Write back via POST action "replace_month_recommendations" or append to the Recommendations sheet tab.',
+    tasteProfile: {
+      topGenres: Object.keys(genreCounts).sort(function (a, b) { return genreCounts[b] - genreCounts[a]; }).slice(0, 8),
+      topMoods: Object.keys(moodCounts).sort(function (a, b) { return moodCounts[b] - moodCounts[a]; }).slice(0, 8),
+      lovedBooks: lovedBooks,
+      dislikedOrDnf: dislikedBooks,
+    },
+    currentlyReading: currentlyReading,
+    wantToRead: wantToRead,
+    finishedHistory: finishedHistory,
+    lists: data.lists.map(function (l) { return { name: l.name, description: l.description, count: (l.bookIds || []).length }; }),
+    challenges: data.challenges,
+    goals: data.goals,
+    recentQuotes: data.quotes.slice(0, 10).map(function (q) { return { text: q.text, reflection: q.reflection }; }),
+    pastRecommendations: data.recommendations.map(function (r) {
+      return { month: r.month, title: r.title, authors: r.authors, status: r.status };
+    }),
   };
 }
 
@@ -363,10 +471,11 @@ function handleUpsertList(ss, list) {
 
 function handleUpsertSession(ss, session) {
   const sheet = ensureSheetWithHeaders(ss, 'Sessions', SESSIONS_HEADERS);
+  const dateStr = session.date ? String(session.date).slice(0, 10) : '';
   const rowValues = [
     session.id,
     session.bookId || '',
-    session.date || '',
+    dateStr ? "'" + dateStr : '',
     Number(session.pagesRead) || 0,
     session.minutesRead != null ? Number(session.minutesRead) : '',
     session.startPage != null ? Number(session.startPage) : '',
@@ -426,6 +535,74 @@ function handleUpsertGoal(ss, goal) {
   return { id: goal.id };
 }
 
+function handleUpsertRecommendation(ss, rec) {
+  const sheet = ensureSheetWithHeaders(ss, 'Recommendations', RECOMMENDATIONS_HEADERS);
+  const nowIso = new Date().toISOString();
+  const id = rec.id || 'rec-' + nowIso.replace(/[^0-9]/g, '').slice(-8) + '-' + Math.floor(Math.random() * 1000);
+  const month = rec.month || nowIso.slice(0, 7);
+  const authorsVal = Array.isArray(rec.authors) ? JSON.stringify(rec.authors) : String(rec.authors || '');
+  const genresVal = Array.isArray(rec.genres) ? JSON.stringify(rec.genres) : String(rec.genres || '');
+  const moodsVal = Array.isArray(rec.moodTags) ? JSON.stringify(rec.moodTags) : String(rec.moodTags || '');
+
+  const rowValues = [
+    id,
+    "'" + month, // Keep as plain text so Sheets never auto-converts YYYY-MM to a Date
+    rec.title || '',
+    rec.subtitle || '',
+    authorsVal,
+    rec.isbn13 || '',
+    rec.coverUrl || '',
+    rec.pageCount != null ? Number(rec.pageCount) : '',
+    rec.publishedYear != null ? Number(rec.publishedYear) : '',
+    genresVal,
+    moodsVal,
+    rec.pitch || '',
+    rec.matchReason || '',
+    rec.matchedChallenge || '',
+    rec.priority != null ? Number(rec.priority) : 1,
+    rec.status || 'suggested',
+    rec.sourceAgent || 'Curator Agent',
+    rec.bookId || '',
+    rec.createdAt || nowIso,
+    rec.updatedAt || nowIso,
+  ];
+  upsertRowById(sheet, RECOMMENDATIONS_HEADERS, id, rowValues);
+  return { id: id, month: month };
+}
+
+function handleReplaceMonthRecommendations(ss, payload) {
+  const sheet = ensureSheetWithHeaders(ss, 'Recommendations', RECOMMENDATIONS_HEADERS);
+  const month = String(payload.month || new Date().toISOString().slice(0, 7)).trim();
+  const incoming = Array.isArray(payload.recommendations) ? payload.recommendations : [];
+
+  // Delete existing rows for this month (bottom-up so row indices stay valid)
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const tz = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
+    const headers = getHeaders(sheet, sheet.getLastColumn());
+    const monthIdx = headers.indexOf('Month');
+    if (monthIdx >= 0) {
+      const monthVals = sheet.getRange(2, monthIdx + 1, lastRow - 1, 1).getValues();
+      for (let i = monthVals.length - 1; i >= 0; i--) {
+        const cellVal = monthVals[i][0];
+        const normalizedCell =
+          cellVal instanceof Date
+            ? Utilities.formatDate(cellVal, tz, 'yyyy-MM')
+            : String(cellVal || '').trim().slice(0, 7);
+        if (normalizedCell === month) {
+          sheet.deleteRow(i + 2);
+        }
+      }
+    }
+  }
+
+  incoming.forEach(function (rec, idx) {
+    handleUpsertRecommendation(ss, Object.assign({}, rec, { month: month, priority: rec.priority || idx + 1 }));
+  });
+
+  return { month: month, count: incoming.length };
+}
+
 function handleUpdateSettings(ss, settings) {
   const sheet = ensureSheetWithHeaders(ss, 'Settings', SETTINGS_HEADERS);
   const headers = getHeaders(sheet, Math.max(2, sheet.getLastColumn()));
@@ -434,6 +611,7 @@ function handleUpdateSettings(ss, settings) {
     ['THEME', settings.theme || 'light'],
     ['DEFAULT_FORMAT', settings.defaultFormat || 'physical'],
     ['SHOW_SUB_RATINGS', settings.showSubRatings ? 'TRUE' : 'FALSE'],
+    ['SEARCH_LANGUAGE', settings.searchLanguage || 'en'],
   ];
 
   pairs.forEach(function (pair) {
@@ -466,6 +644,7 @@ function handleBulkImport(ss, payload) {
   const quotes = Array.isArray(payload.quotes) ? payload.quotes : [];
   const challenges = Array.isArray(payload.challenges) ? payload.challenges : [];
   const goals = Array.isArray(payload.goals) ? payload.goals : [];
+  const recommendations = Array.isArray(payload.recommendations) ? payload.recommendations : [];
 
   books.forEach(function (b) { handleUpsertBook(ss, b); });
   lists.forEach(function (l) { handleUpsertList(ss, l); });
@@ -473,6 +652,7 @@ function handleBulkImport(ss, payload) {
   quotes.forEach(function (q) { handleUpsertQuote(ss, q); });
   challenges.forEach(function (c) { handleUpsertChallenge(ss, c); });
   goals.forEach(function (g) { handleUpsertGoal(ss, g); });
+  recommendations.forEach(function (r) { handleUpsertRecommendation(ss, r); });
   if (payload.settings) {
     handleUpdateSettings(ss, payload.settings);
   }
@@ -496,6 +676,25 @@ function parseJsonSafe(raw, fallback) {
   } catch (_) {
     return fallback;
   }
+}
+
+/**
+ * Accepts either a JSON array (["Sci-Fi", "Fiction"]) OR a plain comma-separated string ("Sci-Fi, Fiction")
+ * so external AI agents writing directly to Google Sheets work effortlessly.
+ */
+function parseFlexibleList(raw, fallback) {
+  if (!raw) return fallback;
+  if (Array.isArray(raw)) return raw;
+  const str = String(raw).trim();
+  if (!str) return fallback;
+  if (str.charAt(0) === '[') {
+    const parsed = parseJsonSafe(str, null);
+    if (Array.isArray(parsed)) return parsed;
+  }
+  return str
+    .split(',')
+    .map(function (s) { return s.trim(); })
+    .filter(Boolean);
 }
 
 function toBool(raw) {
@@ -561,7 +760,7 @@ function deserializeSessionRow(r) {
   return {
     id: String(r['ID'] || ''),
     bookId: String(r['Book ID'] || ''),
-    date: String(r['Date'] || '').slice(0, 10),
+    date: String(r['Date'] || '').replace(/^'/, '').slice(0, 10),
     pagesRead: Number(r['Pages Read']) || 0,
     minutesRead: toOptionalNum(r['Minutes Read']),
     startPage: toOptionalNum(r['Start Page']),
@@ -609,6 +808,37 @@ function deserializeGoalRow(r) {
   };
 }
 
+function deserializeRecommendationRow(r, idx) {
+  const isbn13 = r['ISBN13'] ? String(r['ISBN13']).replace(/[^0-9X]/gi, '') : undefined;
+  const rawCover = r['Cover URL'] ? String(r['Cover URL']).trim() : '';
+  const coverUrl =
+    rawCover || (isbn13 ? 'https://covers.openlibrary.org/b/isbn/' + isbn13 + '-L.jpg?default=false' : undefined);
+  const rawMonth = r['Month'] ? String(r['Month']).replace(/^'/, '').trim().slice(0, 7) : new Date().toISOString().slice(0, 7);
+
+  return {
+    id: String(r['ID'] || 'rec-sheet-' + (idx + 1)),
+    month: rawMonth,
+    title: String(r['Title'] || ''),
+    subtitle: r['Subtitle'] ? String(r['Subtitle']) : undefined,
+    authors: parseFlexibleList(r['Authors'], ['Unknown Author']),
+    isbn13: isbn13,
+    coverUrl: coverUrl,
+    pageCount: toOptionalNum(r['Page Count']),
+    publishedYear: toOptionalNum(r['Published Year']),
+    genres: parseFlexibleList(r['Genres'], []),
+    moodTags: parseFlexibleList(r['Mood Tags'], []),
+    pitch: r['Pitch'] ? String(r['Pitch']) : undefined,
+    matchReason: r['Match Reason'] ? String(r['Match Reason']) : undefined,
+    matchedChallenge: r['Matched Challenge'] ? String(r['Matched Challenge']) : undefined,
+    priority: toOptionalNum(r['Priority']) || idx + 1,
+    status: String(r['Status'] || 'suggested'),
+    sourceAgent: r['Source Agent'] ? String(r['Source Agent']) : 'Curator Agent',
+    bookId: r['Book ID'] ? String(r['Book ID']) : undefined,
+    createdAt: String(r['Created At'] || new Date().toISOString()),
+    updatedAt: String(r['Updated At'] || new Date().toISOString()),
+  };
+}
+
 function readSettingsMap(ss) {
   const rows = readSheetAsObjects(ss, 'Settings');
   const map = {};
@@ -620,6 +850,7 @@ function readSettingsMap(ss) {
     theme: String(map['THEME'] || 'light'),
     defaultFormat: String(map['DEFAULT_FORMAT'] || 'physical'),
     showSubRatings: map['SHOW_SUB_RATINGS'] === undefined ? true : toBool(map['SHOW_SUB_RATINGS']),
+    searchLanguage: String(map['SEARCH_LANGUAGE'] || 'en'),
   };
 }
 
@@ -690,6 +921,7 @@ function getHeaders(sheet, lastCol) {
 function readSheetAsObjects(ss, sheetName) {
   const sheet = ss.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) return [];
+  const tz = ss.getSpreadsheetTimeZone() || 'Asia/Kolkata';
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
   const headers = getHeaders(sheet, lastCol);
@@ -704,7 +936,15 @@ function readSheetAsObjects(ss, sheetName) {
       if (!key) continue;
       let val = row[j];
       if (val instanceof Date) {
-        val = val.toISOString();
+        // Format date-only / month-only columns in the spreadsheet's local timezone
+        // so e.g. 2026-12-01 00:00 IST never shifts to 2026-11-30T18:30Z (November!)
+        if (key === 'Month') {
+          val = Utilities.formatDate(val, tz, 'yyyy-MM');
+        } else if (key === 'Date') {
+          val = Utilities.formatDate(val, tz, 'yyyy-MM-dd');
+        } else {
+          val = val.toISOString();
+        }
       }
       if (val !== '' && val !== null && val !== undefined) hasContent = true;
       obj[key] = val;

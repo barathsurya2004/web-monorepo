@@ -7,8 +7,10 @@ import {
   BookSearchResult,
   CustomChallenge,
   CustomList,
+  MonthlyRecommendation,
   ReadingSession,
   ReadingStatus,
+  RecommendationStatus,
   ShelfDataSnapshot,
   ShelfSettings,
 } from '../types';
@@ -528,6 +530,152 @@ export function useLibrary(isUnlocked: boolean) {
     [persistLocal, runRemote]
   );
 
+  // --- Monthly Recommendations (AI Agent Curated) ---
+  const upsertRecommendation = useCallback(
+    (rec: MonthlyRecommendation) => {
+      const updated: MonthlyRecommendation = {
+        ...rec,
+        updatedAt: new Date().toISOString(),
+      };
+      setData((prev) => {
+        const exists = prev.recommendations.some((r) => r.id === updated.id);
+        const recommendations = exists
+          ? prev.recommendations.map((r) => (r.id === updated.id ? updated : r))
+          : [updated, ...prev.recommendations];
+        const next = { ...prev, recommendations, updatedAt: updated.updatedAt };
+        persistLocal(next);
+        return next;
+      });
+      runRemote(() => remoteSync.upsertRecommendation(updated));
+    },
+    [persistLocal, runRemote]
+  );
+
+  const updateRecommendationStatus = useCallback(
+    (recId: string, status: RecommendationStatus, bookId?: string) => {
+      const nowIso = new Date().toISOString();
+      let updatedRec: MonthlyRecommendation | null = null;
+      setData((prev) => {
+        const existing = prev.recommendations.find((r) => r.id === recId);
+        if (!existing) return prev;
+        updatedRec = {
+          ...existing,
+          status,
+          bookId: bookId ?? existing.bookId,
+          updatedAt: nowIso,
+        };
+        const next = {
+          ...prev,
+          recommendations: prev.recommendations.map((r) => (r.id === recId ? updatedRec! : r)),
+          updatedAt: nowIso,
+        };
+        persistLocal(next);
+        return next;
+      });
+      if (updatedRec) {
+        const r = updatedRec;
+        runRemote(() => remoteSync.upsertRecommendation(r));
+      }
+    },
+    [persistLocal, runRemote]
+  );
+
+  const deleteRecommendation = useCallback(
+    (recId: string) => {
+      const nowIso = new Date().toISOString();
+      setData((prev) => {
+        const next = {
+          ...prev,
+          recommendations: prev.recommendations.filter((r) => r.id !== recId),
+          updatedAt: nowIso,
+        };
+        persistLocal(next);
+        return next;
+      });
+      runRemote(() => remoteSync.deleteRecommendation(recId));
+    },
+    [persistLocal, runRemote]
+  );
+
+  /**
+   * Accepts an agent recommendation directly onto the user's Shelf (Want to Read or Currently Reading),
+   * links the created BookEntry ID, and marks the recommendation as accepted in Sheets.
+   */
+  const acceptRecommendation = useCallback(
+    (rec: MonthlyRecommendation, status: ReadingStatus = 'want_to_read'): BookEntry => {
+      const searchResult: BookSearchResult = {
+        key: rec.isbn13 || `rec:${rec.id}`,
+        source: 'open_library',
+        title: rec.title,
+        subtitle: rec.subtitle,
+        authors: rec.authors.length > 0 ? rec.authors : ['Unknown Author'],
+        isbn13: rec.isbn13,
+        coverUrl: rec.coverUrl,
+        description: rec.pitch,
+        pageCount: rec.pageCount,
+        publishedYear: rec.publishedYear,
+        genres: rec.genres,
+      };
+      const created = addBookFromSearch(searchResult, {
+        status,
+        format: data.settings.defaultFormat || 'physical',
+        owned: false,
+      });
+      // Attach personalized sourceNote + moodTags from the agent recommendation
+      const enriched: BookEntry = {
+        ...created,
+        moodTags: rec.moodTags.length > 0 ? rec.moodTags : created.moodTags,
+        sourceNote: rec.matchReason
+          ? `${rec.sourceAgent || 'Agent Pick'} (${rec.month}): ${rec.matchReason}`
+          : `${rec.sourceAgent || 'Agent Pick'} (${rec.month})`,
+      };
+      upsertBook(enriched);
+      updateRecommendationStatus(rec.id, 'accepted', enriched.id);
+      return enriched;
+    },
+    [
+      addBookFromSearch,
+      data.settings.defaultFormat,
+      upsertBook,
+      updateRecommendationStatus,
+    ]
+  );
+
+  const importRecommendationsBatch = useCallback(
+    (incoming: MonthlyRecommendation[], replaceMonth?: string) => {
+      const nowIso = new Date().toISOString();
+      const normalized = incoming.map((r, idx) => ({
+        ...r,
+        id: r.id || uid('rec'),
+        priority: r.priority ?? idx + 1,
+        status: r.status || ('suggested' as RecommendationStatus),
+        createdAt: r.createdAt || nowIso,
+        updatedAt: nowIso,
+      }));
+
+      setData((prev) => {
+        const remaining = replaceMonth
+          ? prev.recommendations.filter((r) => r.month !== replaceMonth)
+          : prev.recommendations;
+        const next = {
+          ...prev,
+          recommendations: [...normalized, ...remaining],
+          updatedAt: nowIso,
+        };
+        persistLocal(next);
+        return next;
+      });
+
+      if (replaceMonth) {
+        runRemote(() => remoteSync.replaceMonthRecommendations(replaceMonth, normalized));
+      } else {
+        runRemote(() => remoteSync.bulkImport({ recommendations: normalized }));
+      }
+      return normalized.length;
+    },
+    [persistLocal, runRemote]
+  );
+
   // --- Settings ---
   const updateSettings = useCallback(
     (partial: Partial<ShelfSettings>) => {
@@ -622,6 +770,11 @@ export function useLibrary(isUnlocked: boolean) {
     upsertAnnualChallenge,
     upsertCustomChallenge,
     deleteCustomChallenge,
+    upsertRecommendation,
+    updateRecommendationStatus,
+    deleteRecommendation,
+    acceptRecommendation,
+    importRecommendationsBatch,
     updateSettings,
     importBooksBatch,
     restoreSnapshot,

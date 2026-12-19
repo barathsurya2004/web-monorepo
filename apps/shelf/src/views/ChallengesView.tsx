@@ -13,9 +13,13 @@ import {
   AnnualChallenge,
   BookEntry,
   BookFormat,
+  BookQuote,
   CustomChallenge,
   FORMAT_LABELS,
+  MonthlyRecommendation,
   ReadingSession,
+  ReadingStatus,
+  RecommendationStatus,
 } from '../types';
 import {
   computeChallengePace,
@@ -23,30 +27,48 @@ import {
   getFinishedReadsForYear,
 } from '../utils/analytics';
 import { BookCover } from '../components/BookCover';
+import { RecommendationsSection } from '../components/RecommendationsSection';
 
 interface ChallengesViewProps {
   books: BookEntry[];
   sessions: ReadingSession[];
+  quotes: BookQuote[];
   challenges: AnnualChallenge[];
   goals: CustomChallenge[];
+  recommendations: MonthlyRecommendation[];
   onUpsertAnnualChallenge: (challenge: Omit<AnnualChallenge, 'id' | 'updatedAt'>) => void;
   onUpsertCustomChallenge: (goal: CustomChallenge) => void;
   onDeleteCustomChallenge: (goalId: string) => void;
+  onAcceptRecommendation: (rec: MonthlyRecommendation, status: ReadingStatus) => BookEntry;
+  onUpdateRecommendationStatus: (recId: string, status: RecommendationStatus) => void;
+  onDeleteRecommendation: (recId: string) => void;
+  onImportRecommendations: (incoming: MonthlyRecommendation[], replaceMonth?: string) => number;
   onSelectBook: (book: BookEntry) => void;
 }
 
 export const ChallengesView: React.FC<ChallengesViewProps> = ({
   books,
   sessions,
+  quotes,
   challenges,
   goals,
+  recommendations,
   onUpsertAnnualChallenge,
   onUpsertCustomChallenge,
   onDeleteCustomChallenge,
+  onAcceptRecommendation,
+  onUpdateRecommendationStatus,
+  onDeleteRecommendation,
+  onImportRecommendations,
   onSelectBook,
 }) => {
-  const currentYear = new Date().getFullYear();
-  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const nextYear = currentYear + 1;
+  // In December, default straight to next year's challenge (2027!) so it's ready to plan & start
+  const [selectedYear, setSelectedYear] = useState<number>(
+    now.getMonth() === 11 ? nextYear : currentYear
+  );
   const [editingAnnual, setEditingAnnual] = useState(false);
 
   const activeChallenge: AnnualChallenge = useMemo(() => {
@@ -89,7 +111,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const yearGoals = goals.filter((g) => g.year === selectedYear);
 
   const availableYears = useMemo(() => {
-    const set = new Set<number>([currentYear, currentYear - 1]);
+    const set = new Set<number>([nextYear, currentYear, currentYear - 1]);
     challenges.forEach((c) => set.add(c.year));
     books.forEach((b) =>
       b.readCycles.forEach((c) => {
@@ -99,7 +121,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
     return Array.from(set)
       .filter((y) => y > 1990)
       .sort((a, b) => b - a);
-  }, [books, challenges, currentYear]);
+  }, [books, challenges, currentYear, nextYear]);
 
   const openEditAnnual = () => {
     setTargetBooks(String(activeChallenge.targetBooks));
@@ -240,22 +262,28 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-terracotta dark:text-terracotta-light font-semibold">
-            Milestones & Habits
+            Milestones, Habits & Curated Picks
           </p>
-          <h1 className="font-serif text-3xl font-bold tracking-tight">Challenges & Goals</h1>
+          <h1 className="font-serif text-3xl font-bold tracking-tight">Challenges & Recommendations</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={selectedYear}
-            onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-3 py-2 rounded-xl bg-parchment-50 dark:bg-espresso-900 border border-parchment-300 dark:border-espresso-700 font-mono text-sm font-semibold"
-          >
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center p-1 rounded-xl bg-parchment-200 dark:bg-espresso-800 gap-1">
+            {availableYears.slice(0, 4).map((y) => (
+              <button
+                key={y}
+                type="button"
+                onClick={() => setSelectedYear(y)}
+                className={`px-3 py-1 rounded-lg font-mono text-xs font-semibold transition-all ${
+                  selectedYear === y
+                    ? 'bg-parchment-50 dark:bg-espresso-900 text-terracotta dark:text-terracotta-light shadow-sm'
+                    : 'text-ink-soft hover:text-ink dark:hover:text-white'
+                }`}
+              >
                 {y}
-              </option>
+                {y > currentYear ? ' ✦' : ''}
+              </button>
             ))}
-          </select>
+          </div>
           <button
             type="button"
             onClick={() => setGoalModalOpen(true)}
@@ -270,12 +298,19 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       <section className="shelf-card p-6 space-y-5 bg-gradient-to-br from-parchment-50 to-parchment-200/40 dark:from-espresso-900 dark:to-espresso-850">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Target className="w-5 h-5 text-terracotta dark:text-terracotta-light" />
               <h2 className="font-serif text-2xl font-bold">{selectedYear} Reading Challenge</h2>
+              {pace.paceStatus === 'upcoming' && (
+                <span className="shelf-pill bg-amberbook-soft dark:bg-amberbook/20 text-amberbook dark:text-amberbook-light font-mono text-[11px] font-semibold">
+                  Starts in {pace.daysUntilStart} {pace.daysUntilStart === 1 ? 'day' : 'days'}
+                </span>
+              )}
             </div>
             <p className="text-xs text-ink-muted dark:text-[#A89989]">
-              {pace.paceStatus === 'completed'
+              {pace.paceStatus === 'upcoming'
+                ? `Your ${selectedYear} Reading Challenge is queued up! Target: ${pace.targetBooks} books (${pace.booksPerMonthNeeded} books/month). Line up your side-quests and monthly picks now.`
+                : pace.paceStatus === 'completed'
                 ? `Congratulations! You reached your ${pace.targetBooks}-book goal for ${selectedYear}.`
                 : pace.paceStatus === 'ahead'
                 ? `You're ${Math.abs(pace.deltaBooks)} books ahead of pace. Keep the rhythm going!`
@@ -379,6 +414,20 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           )}
         </div>
       </section>
+
+      {/* Monthly Agent Recommendations */}
+      <RecommendationsSection
+        books={books}
+        quotes={quotes}
+        challenges={challenges}
+        goals={goals}
+        recommendations={recommendations}
+        onAccept={onAcceptRecommendation}
+        onUpdateStatus={onUpdateRecommendationStatus}
+        onDelete={onDeleteRecommendation}
+        onImportBatch={onImportRecommendations}
+        onSelectBook={onSelectBook}
+      />
 
       {/* Custom Personal Challenges */}
       <section className="space-y-4">
